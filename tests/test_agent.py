@@ -172,3 +172,27 @@ def test_final_sql_prefers_what_was_executed(shop_db):
     assert trace.final_sql == "SELECT count(*) AS n FROM orders"
     assert trace.claimed_sql == "SELECT something_else"
     assert trace.to_dict()["sql_was_executed"] is True
+
+
+def test_a_run_that_hits_the_budget_still_records_the_sql_it_ran(shop_db):
+    """Found by the first 34-case evaluation.
+
+    Three cases spent their budget reading the schema, ran a perfectly good
+    query, and were reported as having produced no SQL at all — the max_steps
+    exit was the one path that never filled in `final_sql`. The trace is what
+    you debug from; it does not get to be wrong about what the database was
+    asked.
+    """
+    good = "SELECT count(*) AS n FROM orders"
+    llm = ScriptedLLM([
+        [("list_tables", {})],
+        [("describe_table", {"table": "orders"})],
+        [("run_sql", {"query": good})],
+        [("describe_table", {"table": "refunds"})],
+    ])
+    trace = ask("anything", db_path=shop_db, llm=llm, max_steps=8)
+
+    assert trace.stopped_reason == "max_steps"
+    assert trace.answer is None            # it never answered
+    assert trace.final_sql == good         # but it did run this
+    assert trace.to_dict()["sql_was_executed"] is True

@@ -67,9 +67,40 @@ def test_writes_are_refused(shop_db):
         "DROP TABLE orders",
         "INSERT INTO orders VALUES (1,1,'2026-01-01','completed','web')",
         "PRAGMA table_info(orders)",
+        "ATTACH DATABASE 'evil.db' AS e",
+        "SELECT 1; DROP TABLE orders",
+        "WITH d AS (DELETE FROM orders RETURNING id) SELECT * FROM d",
     ):
         out = tools.run_sql(query)
         assert not out["ok"], query
+
+
+def test_valid_queries_containing_keywords_are_not_refused(shop_db):
+    """The old word-list regex failed these. They are ordinary SQL."""
+    tools = Tools(shop_db)
+    for query in (
+        "SELECT replace(name, 'a', '4') AS n FROM products LIMIT 1",
+        "SELECT * FROM products WHERE name LIKE '%create%'",
+        "SELECT 'drop table orders' AS note",
+    ):
+        out = tools.run_sql(query)
+        assert out["ok"], (query, out.get("error"))
+
+
+def test_tools_report_which_engine_they_are_talking_to(shop_db):
+    tools = Tools(shop_db)
+    assert tools.engine == "sqlite"
+    assert tools.list_tables()["engine"] == "sqlite"
+
+
+def test_an_unusable_database_is_a_tool_error_not_a_crash(tmp_path):
+    """The DSN is resolved lazily so the model, and an MCP client, get a
+    readable error instead of a traceback at construction time."""
+    tools = Tools(tmp_path / "nope.db")
+    for out in (tools.list_tables(), tools.describe_table("orders"),
+                tools.run_sql("SELECT 1")):
+        assert not out["ok"]
+        assert "no SQLite database at" in out["error"]
 
 
 def test_database_is_opened_read_only(shop_db):

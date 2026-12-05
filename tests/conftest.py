@@ -16,6 +16,21 @@ import pytest
 from sql_agent import db
 
 
+@pytest.fixture(autouse=True)
+def no_model_calls(monkeypatch):
+    """Make a paid model call impossible from the test suite.
+
+    Every test that needs a model injects a scripted one. This is the belt:
+    with no credentials in the environment, a test that forgets to inject
+    fails loudly instead of quietly billing whoever ran it. Found the hard way
+    — a smoke test picked up a real key from a developer's .env and asked
+    DeepSeek-V3 a question nobody meant to pay for.
+    """
+    for name in ("OPENAI_API_KEY", "OPENAI_BASE_URL", "SQL_AGENT_MODEL",
+                 "SQL_AGENT_DSN", "SQL_AGENT_DEMO"):
+        monkeypatch.delenv(name, raising=False)
+
+
 @pytest.fixture(scope="session")
 def shop_db(tmp_path_factory) -> str:
     path = tmp_path_factory.mktemp("data") / "shop.db"

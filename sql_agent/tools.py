@@ -4,50 +4,83 @@ Every tool returns a dict and never raises. A tool that fails returns
 `{"ok": False, "error": ...}`, because a raised exception ends the run while a
 returned error is something the agent can read and act on. The whole point of
 this project is what happens on the step *after* a failure.
+
+Nothing here knows which database engine it is talking to. The engine lives in
+`sql_agent.adapters`, the statement guard in `sql_agent.sqlguard`; adding MySQL
+means adding an adapter, not editing this file.
 """
 
 from __future__ import annotations
 
-import re
-import sqlite3
 from pathlib import Path
 from typing import Any
 
-from sql_agent import db
+from sql_agent import sqlguard
+from sql_agent.adapters import Adapter, ConfigError, QueryError, resolve
 
 MAX_ROWS = 50
-FORBIDDEN = re.compile(
-    r"\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|REPLACE|TRUNCATE|ATTACH|DETACH|PRAGMA|VACUUM)\b",
-    re.IGNORECASE,
-)
 
 
 class Tools:
-    """Bound to one database path, so tests can point at a scratch database."""
+    """Bound to one database, so tests can point at a scratch one.
 
-    def __init__(self, db_path: Path | str | None = None, *, timeout_s: float = 5.0):
-        self.db_path = Path(db_path) if db_path else db.DEFAULT_DB_PATH
+    `target` is a DSN (`postgresql://…`, `sqlite:///…`) or a plain path to a
+    SQLite file. With nothing given it falls back to `SQL_AGENT_DSN`, and then
+    to the bundled sample database if `SQL_AGENT_DEMO=1`.
+    """
+
+    def __init__(
+        self,
+        target: str | Path | None = None,
+        *,
+        timeout_s: float = 5.0,
+        adapter: Adapter | None = None,
+    ):
         self.timeout_s = timeout_s
+        self._target = target
+        self._adapter = adapter
+        self._config_error: str | None = None
+        if adapter is None:
+            try:
+                self._adapter = resolve(target, timeout_s=timeout_s)
+            except ConfigError as exc:
+                # Deferred, not raised: an unusable DSN should reach the model
+                # (and the MCP client) as a readable error, not as a traceback
+                # on import.
+                self._config_error = str(exc)
+
+    # -- identity --------------------------------------------------------
+    @property
+    def adapter(self) -> Adapter:
+        if self._adapter is None:
+            raise ConfigError(self._config_error or "no database configured")
+        return self._adapter
+
+    @property
+    def engine(self) -> str:
+        return self._adapter.name if self._adapter else "unconfigured"
+
+    @property
+    def label(self) -> str:
+        return self._adapter.label if self._adapter else "unconfigured"
+
+    def _unconfigured(self) -> dict[str, Any] | None:
+        if self._adapter is None:
+            return {"ok": False, "error": self._config_error or "no database configured"}
+        return None
 
     # -- tool 1 ----------------------------------------------------------
     def list_tables(self) -> dict[str, Any]:
         """Every table, with its row count. The cheapest way to orient."""
+        if (err := self._unconfigured()):
+            return err
         try:
-            conn = db.connect(self.db_path)
-            names = [
-                r[0] for r in conn.execute(
-                    "SELECT name FROM sqlite_master WHERE type='table' "
-                    "AND name NOT LIKE 'sqlite_%' ORDER BY name"
-                )
-            ]
-            tables = [
-                {"table": n, "rows": conn.execute(f"SELECT count(*) FROM {n}").fetchone()[0]}
-                for n in names
-            ]
-            conn.close()
-            return {"ok": True, "tables": tables}
+            tables = self.adapter.tables()
+        except (ConfigError, QueryError) as exc:
+            return {"ok": False, "error": str(exc)}
         except Exception as exc:  # pragma: no cover - defensive
             return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+        return {"ok": True, "engine": self.engine, "tables": tables}
 
     # -- tool 2 ----------------------------------------------------------
     def describe_table(self, table: str) -> dict[str, Any]:
@@ -56,51 +89,26 @@ class Tools:
         The sample rows matter more than the types: they are what reveals that
         money is stored in cents and that dates are ISO strings.
         """
+        if (err := self._unconfigured()):
+            return err
+        table = (table or "").strip()
+        if not table:
+            return {"ok": False, "error": "no table name given"}
         try:
-            conn = db.connect(self.db_path)
-            exists = conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)
-            ).fetchone()
-            if not exists:
-                known = [
-                    r[0] for r in conn.execute(
-                        "SELECT name FROM sqlite_master WHERE type='table' "
-                        "AND name NOT LIKE 'sqlite_%' ORDER BY name"
-                    )
-                ]
-                conn.close()
+            described = self.adapter.describe(table)
+            if described is None:
+                known = self.adapter.table_names()
                 return {
                     "ok": False,
                     "error": f"no such table: {table}",
-                    "hint": f"tables are: {', '.join(known)}",
+                    "hint": f"tables are: {', '.join(known)}" if known
+                            else "this database has no tables",
                 }
-
-            columns = [
-                {
-                    "name": r["name"],
-                    "type": r["type"],
-                    "notnull": bool(r["notnull"]),
-                    "pk": bool(r["pk"]),
-                }
-                for r in conn.execute(f"PRAGMA table_info({table})")
-            ]
-            foreign_keys = [
-                {"column": r["from"], "references": f"{r['table']}.{r['to']}"}
-                for r in conn.execute(f"PRAGMA foreign_key_list({table})")
-            ]
-            sample = [
-                dict(r) for r in conn.execute(f"SELECT * FROM {table} LIMIT 3")
-            ]
-            conn.close()
-            return {
-                "ok": True,
-                "table": table,
-                "columns": columns,
-                "foreign_keys": foreign_keys,
-                "sample_rows": sample,
-            }
+        except (ConfigError, QueryError) as exc:
+            return {"ok": False, "error": str(exc)}
         except Exception as exc:  # pragma: no cover - defensive
             return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+        return {"ok": True, "engine": self.engine, **described}
 
     # -- tool 3 ----------------------------------------------------------
     def run_sql(self, query: str) -> dict[str, Any]:
@@ -110,25 +118,22 @@ class Tools:
         single most useful thing this database can tell an agent, because it is
         the moment it has to stop guessing and go read the schema.
         """
+        if (err := self._unconfigured()):
+            return err
         query = (query or "").strip().rstrip(";").strip()
         if not query:
             return {"ok": False, "error": "empty query"}
-        if FORBIDDEN.search(query):
-            return {
-                "ok": False,
-                "error": "only read-only SELECT queries are allowed",
-            }
-        if not re.match(r"^\s*(SELECT|WITH)\b", query, re.IGNORECASE):
-            return {"ok": False, "error": "query must start with SELECT or WITH"}
+
+        refused = sqlguard.check(query, dialect=self.adapter.dialect)
+        if refused:
+            return {"ok": False, "error": refused, "query": query}
 
         try:
-            conn = db.connect(self.db_path)
-            conn.execute(f"PRAGMA busy_timeout = {int(self.timeout_s * 1000)}")
-            cur = conn.execute(query)
-            rows = [dict(r) for r in cur.fetchmany(MAX_ROWS + 1)]
-            conn.close()
-        except sqlite3.Error as exc:
-            # The agent reads this string. Keep SQLite's own wording.
+            rows = self.adapter.select(query, MAX_ROWS + 1)
+        except QueryError as exc:
+            # The agent reads this string. Keep the database's own wording.
+            return {"ok": False, "error": str(exc), "query": query}
+        except ConfigError as exc:
             return {"ok": False, "error": str(exc), "query": query}
         except Exception as exc:  # pragma: no cover - defensive
             return {"ok": False, "error": f"{type(exc).__name__}: {exc}", "query": query}

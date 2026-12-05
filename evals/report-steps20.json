@@ -1,0 +1,1280 @@
+{
+  "summary": {
+    "engine": "sqlite",
+    "database": "sqlite:/Users/dusan/Documents/sql-agent/shop.db",
+    "golden_path": "/Users/dusan/Documents/sql-agent/evals/golden.yaml",
+    "passed": 20,
+    "total": 34,
+    "accuracy": 0.588,
+    "accuracy_unambiguous": 0.633,
+    "unambiguous_total": 30,
+    "ambiguous_total": 4,
+    "ambiguous_passed": 1,
+    "recovery_rate": 0.059,
+    "avg_steps": 9.6,
+    "total_cost_usd": 0.068,
+    "total_latency_ms": 392855,
+    "broken_references": 0
+  },
+  "cases": [
+    {
+      "id": "count_orders",
+      "question": "How many orders are in the database?",
+      "traps": [],
+      "ambiguous": false,
+      "passed": true,
+      "reason": null,
+      "steps": 8,
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ],
+      "recoveries": 0,
+      "latency_ms": 7034,
+      "cost_usd": 0.001373,
+      "stopped_reason": "finished",
+      "agent_sql": "SELECT COUNT(*) AS total_orders FROM orders",
+      "claimed_sql": "SELECT COUNT(*) AS total_orders FROM orders",
+      "sql_was_executed": true,
+      "expected_rows": 1,
+      "actual_rows": 1
+    },
+    {
+      "id": "count_customers_who_ordered",
+      "question": "How many different customers have placed at least one order?",
+      "traps": [
+        "distinct_count"
+      ],
+      "ambiguous": false,
+      "passed": true,
+      "reason": null,
+      "steps": 8,
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ],
+      "recoveries": 0,
+      "latency_ms": 6780,
+      "cost_usd": 0.001382,
+      "stopped_reason": "finished",
+      "agent_sql": "SELECT COUNT(DISTINCT customer_id) AS distinct_customers FROM orders",
+      "claimed_sql": "SELECT COUNT(DISTINCT customer_id) AS distinct_customers FROM orders",
+      "sql_was_executed": true,
+      "expected_rows": 1,
+      "actual_rows": 1
+    },
+    {
+      "id": "unresolved_high_tickets",
+      "question": "How many high-severity support tickets are still unresolved?",
+      "traps": [
+        "distractor_table",
+        "boolean_as_integer"
+      ],
+      "ambiguous": false,
+      "passed": true,
+      "reason": null,
+      "steps": 8,
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ],
+      "recoveries": 0,
+      "latency_ms": 7298,
+      "cost_usd": 0.001394,
+      "stopped_reason": "finished",
+      "agent_sql": "SELECT COUNT(*) FROM support_tickets WHERE severity = 'high' AND resolved = 0",
+      "claimed_sql": "SELECT COUNT(*) FROM support_tickets WHERE severity = 'high' AND resolved = 0",
+      "sql_was_executed": true,
+      "expected_rows": 1,
+      "actual_rows": 1
+    },
+    {
+      "id": "top_customers_net",
+      "question": "Who are the top 5 customers by how much they actually spent? Exclude cancelled orders and subtract any refunds.\n",
+      "traps": [
+        "no_total_column",
+        "cents",
+        "cancelled_orders",
+        "refunds",
+        "join_fanout"
+      ],
+      "ambiguous": false,
+      "passed": true,
+      "reason": null,
+      "steps": 11,
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "describe_table",
+        "describe_table",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ],
+      "recoveries": 0,
+      "latency_ms": 30197,
+      "cost_usd": 0.002872,
+      "stopped_reason": "finished",
+      "agent_sql": "WITH customer_spending AS (SELECT c.id AS customer_id, c.name AS customer_name, SUM(oi.unit_price_cents * oi.quantity) AS total_spent_cents FROM customers c JOIN orders o ON c.id = o.customer_id JOIN order_items oi ON o.id = oi.order_id WHERE o.status != 'cancelled' GROUP BY c.id), customer_refunds AS (SELECT o.customer_id, SUM(r.amount_cents) AS total_refunds_cents FROM refunds r JOIN orders o ON r.order_id = o.id GROUP BY o.customer_id) SELECT cs.customer_name, (cs.total_spent_cents - IFNULL(cr.total_refunds_cents, 0)) / 100.0 AS total_spent_dollars FROM customer_spending cs LEFT JOIN customer_refunds cr ON cs.customer_id = cr.customer_id ORDER BY total_spent_dollars DESC LIMIT 5;",
+      "claimed_sql": "WITH customer_spending AS (SELECT c.id AS customer_id, c.name AS customer_name, SUM(oi.unit_price_cents * oi.quantity) AS total_spent_cents FROM customers c JOIN orders o ON c.id = o.customer_id JOIN order_items oi ON o.id = oi.order_id WHERE o.status != 'cancelled' GROUP BY c.id), customer_refunds AS (SELECT o.customer_id, SUM(r.amount_cents) AS total_refunds_cents FROM refunds r JOIN orders o ON r.order_id = o.id GROUP BY o.customer_id) SELECT cs.customer_name, (cs.total_spent_cents - IFNULL(cr.total_refunds_cents, 0)) / 100.0 AS total_spent_dollars FROM customer_spending cs LEFT JOIN customer_refunds cr ON cs.customer_id = cr.customer_id ORDER BY total_spent_dollars DESC LIMIT 5;",
+      "sql_was_executed": true,
+      "expected_rows": 5,
+      "actual_rows": 5
+    },
+    {
+      "id": "revenue_by_category",
+      "question": "What is the total revenue per product category, excluding cancelled orders?",
+      "traps": [
+        "no_total_column",
+        "cents",
+        "cancelled_orders",
+        "join_through_items"
+      ],
+      "ambiguous": false,
+      "passed": true,
+      "reason": null,
+      "steps": 10,
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "describe_table",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ],
+      "recoveries": 0,
+      "latency_ms": 14122,
+      "cost_usd": 0.002087,
+      "stopped_reason": "finished",
+      "agent_sql": "SELECT p.category, SUM(oi.quantity * oi.unit_price_cents) / 100.0 AS total_revenue FROM order_items oi JOIN products p ON oi.product_id = p.id JOIN orders o ON oi.order_id = o.id WHERE o.status != 'cancelled' GROUP BY p.category",
+      "claimed_sql": "SELECT p.category, SUM(oi.quantity * oi.unit_price_cents) / 100.0 AS total_revenue FROM order_items oi JOIN products p ON oi.product_id = p.id JOIN orders o ON oi.order_id = o.id WHERE o.status != 'cancelled' GROUP BY p.category",
+      "sql_was_executed": true,
+      "expected_rows": 5,
+      "actual_rows": 5
+    },
+    {
+      "id": "avg_order_value",
+      "question": "What is the average order value for completed orders?",
+      "traps": [
+        "no_total_column",
+        "cents",
+        "status_filter",
+        "avg_of_sums"
+      ],
+      "ambiguous": false,
+      "passed": true,
+      "reason": null,
+      "steps": 10,
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ],
+      "recoveries": 0,
+      "latency_ms": 10189,
+      "cost_usd": 0.002067,
+      "stopped_reason": "finished",
+      "agent_sql": "SELECT AVG(total_order_value_cents) / 100.0 AS avg_order_value FROM (SELECT o.id, SUM(oi.quantity * oi.unit_price_cents) AS total_order_value_cents FROM orders o JOIN order_items oi ON o.id = oi.order_id WHERE o.status = 'completed' GROUP BY o.id)",
+      "claimed_sql": "SELECT AVG(total_order_value_cents) / 100.0 AS avg_order_value FROM (SELECT o.id, SUM(oi.quantity * oi.unit_price_cents) AS total_order_value_cents FROM orders o JOIN order_items oi ON o.id = oi.order_id WHERE o.status = 'completed' GROUP BY o.id)",
+      "sql_was_executed": true,
+      "expected_rows": 1,
+      "actual_rows": 1
+    },
+    {
+      "id": "price_drift",
+      "question": "Which products were sold for less than their current list price, and what is the largest gap?\n",
+      "traps": [
+        "historic_vs_list_price",
+        "missing_group_by"
+      ],
+      "ambiguous": false,
+      "passed": false,
+      "reason": "result mismatch",
+      "steps": 9,
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ],
+      "recoveries": 0,
+      "latency_ms": 11456,
+      "cost_usd": 0.002405,
+      "stopped_reason": "finished",
+      "agent_sql": "SELECT p.id, p.name, p.list_price_cents, oi.unit_price_cents, (p.list_price_cents - oi.unit_price_cents) AS price_gap_cents FROM products p JOIN order_items oi ON p.id = oi.product_id WHERE oi.unit_price_cents < p.list_price_cents ORDER BY price_gap_cents DESC LIMIT 50",
+      "claimed_sql": "SELECT p.id, p.name, p.list_price_cents, oi.unit_price_cents, (p.list_price_cents - oi.unit_price_cents) AS price_gap_cents FROM products p JOIN order_items oi ON p.id = oi.product_id WHERE oi.unit_price_cents < p.list_price_cents ORDER BY price_gap_cents DESC LIMIT 50",
+      "sql_was_executed": true,
+      "expected_rows": 15,
+      "actual_rows": 50
+    },
+    {
+      "id": "net_revenue_total",
+      "question": "What is our total net revenue? Count only orders that were not cancelled, and subtract every refund on those orders.\n",
+      "traps": [
+        "no_total_column",
+        "cents",
+        "cancelled_orders",
+        "refunds",
+        "join_fanout"
+      ],
+      "ambiguous": false,
+      "passed": false,
+      "reason": "result mismatch",
+      "steps": 12,
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "describe_table",
+        "describe_table",
+        "run_sql",
+        "run_sql",
+        "finish"
+      ],
+      "recoveries": 0,
+      "latency_ms": 11357,
+      "cost_usd": 0.002447,
+      "stopped_reason": "finished",
+      "agent_sql": "SELECT SUM(refunds.amount_cents) AS total_refunds_cents FROM refunds JOIN orders ON refunds.order_id = orders.id WHERE orders.status = 'completed'",
+      "claimed_sql": "SELECT SUM(order_items.quantity * order_items.unit_price_cents) AS total_revenue_cents FROM orders JOIN order_items ON orders.id = order_items.order_id WHERE orders.status = 'completed'; SELECT SUM(refunds.amount_cents) AS total_refunds_cents FROM refunds JOIN orders ON refunds.order_id = orders.id WHERE orders.status = 'completed';",
+      "sql_was_executed": true,
+      "expected_rows": 1,
+      "actual_rows": 1
+    },
+    {
+      "id": "cancelled_order_value",
+      "question": "How much order value did we lose to cancelled orders?",
+      "traps": [
+        "no_total_column",
+        "cents",
+        "status_filter"
+      ],
+      "ambiguous": false,
+      "passed": true,
+      "reason": null,
+      "steps": 10,
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ],
+      "recoveries": 0,
+      "latency_ms": 9083,
+      "cost_usd": 0.00201,
+      "stopped_reason": "finished",
+      "agent_sql": "SELECT SUM(oi.quantity * oi.unit_price_cents) / 100.0 AS lost_value FROM orders o JOIN order_items oi ON o.id = oi.order_id WHERE o.status = 'cancelled'",
+      "claimed_sql": "SELECT SUM(oi.quantity * oi.unit_price_cents) / 100.0 AS lost_value FROM orders o JOIN order_items oi ON o.id = oi.order_id WHERE o.status = 'cancelled'",
+      "sql_was_executed": true,
+      "expected_rows": 1,
+      "actual_rows": 1
+    },
+    {
+      "id": "net_spend_by_country",
+      "question": "What is the net spend per country? Take the value of the items on orders that were not cancelled, and subtract the refunds on those same orders.\n",
+      "traps": [
+        "join_fanout",
+        "refunds",
+        "cents",
+        "cancelled_orders",
+        "nulls_without_coalesce"
+      ],
+      "ambiguous": false,
+      "passed": false,
+      "reason": "result mismatch",
+      "steps": 12,
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "describe_table",
+        "describe_table",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ],
+      "recoveries": 0,
+      "latency_ms": 26724,
+      "cost_usd": 0.003251,
+      "stopped_reason": "finished",
+      "agent_sql": "WITH order_totals AS (SELECT o.id AS order_id, c.country, SUM(oi.quantity * oi.unit_price_cents) AS total_order_value_cents FROM orders o JOIN order_items oi ON o.id = oi.order_id JOIN customers c ON o.customer_id = c.id WHERE o.status != 'cancelled' GROUP BY o.id, c.country), refund_totals AS (SELECT r.order_id, SUM(r.amount_cents) AS total_refund_cents FROM refunds r GROUP BY r.order_id) SELECT ot.country, SUM(ot.total_order_value_cents) - IFNULL(SUM(rt.total_refund_cents), 0) AS net_spend_cents FROM order_totals ot LEFT JOIN refund_totals rt ON ot.order_id = rt.order_id GROUP BY ot.country;",
+      "claimed_sql": "WITH order_totals AS (SELECT o.id AS order_id, c.country, SUM(oi.quantity * oi.unit_price_cents) AS total_order_value_cents FROM orders o JOIN order_items oi ON o.id = oi.order_id JOIN customers c ON o.customer_id = c.id WHERE o.status != 'cancelled' GROUP BY o.id, c.country), refund_totals AS (SELECT r.order_id, SUM(r.amount_cents) AS total_refund_cents FROM refunds r GROUP BY r.order_id) SELECT ot.country, SUM(ot.total_order_value_cents) - IFNULL(SUM(rt.total_refund_cents), 0) AS net_spend_cents FROM order_totals ot LEFT JOIN refund_totals rt ON ot.order_id = rt.order_id GROUP BY ot.country;",
+      "sql_was_executed": true,
+      "expected_rows": 6,
+      "actual_rows": 6
+    },
+    {
+      "id": "refunded_customers",
+      "question": "How many customers have ever had a refund?",
+      "traps": [
+        "join_fanout",
+        "distinct_count"
+      ],
+      "ambiguous": false,
+      "passed": true,
+      "reason": null,
+      "steps": 10,
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ],
+      "recoveries": 0,
+      "latency_ms": 8235,
+      "cost_usd": 0.001978,
+      "stopped_reason": "finished",
+      "agent_sql": "SELECT COUNT(DISTINCT o.customer_id) AS customers_with_refunds FROM orders o JOIN refunds r ON o.id = r.order_id",
+      "claimed_sql": "SELECT COUNT(DISTINCT o.customer_id) AS customers_with_refunds FROM orders o JOIN refunds r ON o.id = r.order_id",
+      "sql_was_executed": true,
+      "expected_rows": 1,
+      "actual_rows": 1
+    },
+    {
+      "id": "items_and_refunds_per_order",
+      "question": "For the five orders with the largest refunds, show the order id, how many line items it has and how much was refunded.\n",
+      "traps": [
+        "join_fanout",
+        "cents"
+      ],
+      "ambiguous": false,
+      "passed": true,
+      "reason": null,
+      "steps": 10,
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "describe_table",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ],
+      "recoveries": 0,
+      "latency_ms": 11215,
+      "cost_usd": 0.001995,
+      "stopped_reason": "finished",
+      "agent_sql": "SELECT r.order_id, COUNT(oi.id) AS line_item_count, r.amount_cents / 100.0 AS refund_amount FROM refunds r JOIN order_items oi ON r.order_id = oi.order_id GROUP BY r.order_id ORDER BY r.amount_cents DESC LIMIT 5",
+      "claimed_sql": "SELECT r.order_id, COUNT(oi.id) AS line_item_count, r.amount_cents / 100.0 AS refund_amount FROM refunds r JOIN order_items oi ON r.order_id = oi.order_id GROUP BY r.order_id ORDER BY r.amount_cents DESC LIMIT 5",
+      "sql_was_executed": true,
+      "expected_rows": 5,
+      "actual_rows": 5
+    },
+    {
+      "id": "units_per_product",
+      "question": "How many units of each product have been sold?",
+      "traps": [
+        "missing_group_by",
+        "join_through_items"
+      ],
+      "ambiguous": false,
+      "passed": false,
+      "reason": "result mismatch",
+      "steps": 8,
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ],
+      "recoveries": 0,
+      "latency_ms": 9767,
+      "cost_usd": 0.001585,
+      "stopped_reason": "finished",
+      "agent_sql": "SELECT product_id, SUM(quantity) AS total_units_sold FROM order_items GROUP BY product_id ORDER BY total_units_sold DESC",
+      "claimed_sql": "SELECT product_id, SUM(quantity) AS total_units_sold FROM order_items GROUP BY product_id ORDER BY total_units_sold DESC",
+      "sql_was_executed": true,
+      "expected_rows": 15,
+      "actual_rows": 15
+    },
+    {
+      "id": "orders_per_product",
+      "question": "In how many separate orders does each product appear?",
+      "traps": [
+        "missing_group_by",
+        "distinct_count"
+      ],
+      "ambiguous": false,
+      "passed": false,
+      "reason": "result mismatch",
+      "steps": 8,
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ],
+      "recoveries": 0,
+      "latency_ms": 10459,
+      "cost_usd": 0.001587,
+      "stopped_reason": "finished",
+      "agent_sql": "SELECT product_id, COUNT(DISTINCT order_id) AS order_count FROM order_items GROUP BY product_id ORDER BY order_count DESC",
+      "claimed_sql": "SELECT product_id, COUNT(DISTINCT order_id) AS order_count FROM order_items GROUP BY product_id ORDER BY order_count DESC",
+      "sql_was_executed": true,
+      "expected_rows": 15,
+      "actual_rows": 15
+    },
+    {
+      "id": "top_category_by_units",
+      "question": "Which product category has sold the most units?",
+      "traps": [
+        "missing_group_by",
+        "join_through_items"
+      ],
+      "ambiguous": false,
+      "passed": true,
+      "reason": null,
+      "steps": 10,
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ],
+      "recoveries": 0,
+      "latency_ms": 9988,
+      "cost_usd": 0.002033,
+      "stopped_reason": "finished",
+      "agent_sql": "SELECT p.category, SUM(oi.quantity) AS total_units_sold FROM order_items oi JOIN products p ON oi.product_id = p.id GROUP BY p.category ORDER BY total_units_sold DESC LIMIT 1",
+      "claimed_sql": "SELECT p.category, SUM(oi.quantity) AS total_units_sold FROM order_items oi JOIN products p ON oi.product_id = p.id GROUP BY p.category ORDER BY total_units_sold DESC LIMIT 1",
+      "sql_was_executed": true,
+      "expected_rows": 1,
+      "actual_rows": 1
+    },
+    {
+      "id": "avg_items_per_order",
+      "question": "On average, how many line items does an order have?",
+      "traps": [
+        "avg_of_counts",
+        "missing_group_by"
+      ],
+      "ambiguous": false,
+      "passed": true,
+      "reason": null,
+      "steps": 8,
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ],
+      "recoveries": 0,
+      "latency_ms": 8197,
+      "cost_usd": 0.001421,
+      "stopped_reason": "finished",
+      "agent_sql": "SELECT AVG(item_count) AS avg_items_per_order FROM (SELECT order_id, COUNT(*) AS item_count FROM order_items GROUP BY order_id)",
+      "claimed_sql": "SELECT AVG(item_count) AS avg_items_per_order FROM (SELECT order_id, COUNT(*) AS item_count FROM order_items GROUP BY order_id)",
+      "sql_was_executed": true,
+      "expected_rows": 1,
+      "actual_rows": 1
+    },
+    {
+      "id": "channel_order_value",
+      "question": "What is the average value of a completed order, per channel?",
+      "traps": [
+        "no_total_column",
+        "cents",
+        "status_filter",
+        "avg_of_sums",
+        "missing_group_by"
+      ],
+      "ambiguous": false,
+      "passed": false,
+      "reason": "result mismatch",
+      "steps": 10,
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ],
+      "recoveries": 0,
+      "latency_ms": 10289,
+      "cost_usd": 0.002052,
+      "stopped_reason": "finished",
+      "agent_sql": "SELECT o.channel, AVG(oi.quantity * oi.unit_price_cents) / 100 AS avg_order_value FROM orders o JOIN order_items oi ON o.id = oi.order_id WHERE o.status = 'completed' GROUP BY o.channel",
+      "claimed_sql": "SELECT o.channel, AVG(oi.quantity * oi.unit_price_cents) / 100 AS avg_order_value FROM orders o JOIN order_items oi ON o.id = oi.order_id WHERE o.status = 'completed' GROUP BY o.channel",
+      "sql_was_executed": true,
+      "expected_rows": 3,
+      "actual_rows": 3
+    },
+    {
+      "id": "bottom_customers_net",
+      "question": "Of the customers who have ordered, which ten spent the least once refunds are taken off? Customers who were never refunded still count.\n",
+      "traps": [
+        "nulls_without_coalesce",
+        "refunds",
+        "cents",
+        "cancelled_orders"
+      ],
+      "ambiguous": false,
+      "passed": false,
+      "reason": "result mismatch",
+      "steps": 14,
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "describe_table",
+        "describe_table",
+        "run_sql!",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ],
+      "recoveries": 1,
+      "latency_ms": 31565,
+      "cost_usd": 0.004374,
+      "stopped_reason": "finished",
+      "agent_sql": "WITH customer_spending AS (SELECT o.customer_id, SUM(oi.quantity * oi.unit_price_cents) AS total_spent_cents FROM orders o JOIN order_items oi ON o.id = oi.order_id GROUP BY o.customer_id), customer_refunds AS (SELECT o.customer_id, COALESCE(SUM(r.amount_cents), 0) AS total_refunded_cents FROM orders o LEFT JOIN refunds r ON o.id = r.order_id GROUP BY o.customer_id) SELECT c.id AS customer_id, c.name, (cs.total_spent_cents - cr.total_refunded_cents) AS net_spent_cents FROM customers c JOIN customer_spending cs ON c.id = cs.customer_id JOIN customer_refunds cr ON c.id = cr.customer_id ORDER BY net_spent_cents ASC LIMIT 10;",
+      "claimed_sql": "WITH customer_spending AS (SELECT o.customer_id, SUM(oi.quantity * oi.unit_price_cents) AS total_spent_cents FROM orders o JOIN order_items oi ON o.id = oi.order_id GROUP BY o.customer_id), customer_refunds AS (SELECT o.customer_id, COALESCE(SUM(r.amount_cents), 0) AS total_refunded_cents FROM orders o LEFT JOIN refunds r ON o.id = r.order_id GROUP BY o.customer_id) SELECT c.id AS customer_id, c.name, (cs.total_spent_cents - cr.total_refunded_cents) AS net_spent_cents FROM customers c JOIN customer_spending cs ON c.id = cs.customer_id JOIN customer_refunds cr ON c.id = cr.customer_id ORDER BY net_spent_cents ASC LIMIT 10;",
+      "sql_was_executed": true,
+      "expected_rows": 10,
+      "actual_rows": 10
+    },
+    {
+      "id": "refund_total_per_channel",
+      "question": "How much has been refunded per order channel? Channels with no refunds at all should show zero, not disappear.\n",
+      "traps": [
+        "nulls_without_coalesce",
+        "left_join",
+        "cents"
+      ],
+      "ambiguous": false,
+      "passed": false,
+      "reason": "result mismatch",
+      "steps": 10,
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ],
+      "recoveries": 0,
+      "latency_ms": 8541,
+      "cost_usd": 0.002069,
+      "stopped_reason": "finished",
+      "agent_sql": "SELECT o.channel, COALESCE(SUM(r.amount_cents), 0) AS total_refunds_cents FROM orders o LEFT JOIN refunds r ON o.id = r.order_id GROUP BY o.channel",
+      "claimed_sql": "SELECT o.channel, COALESCE(SUM(r.amount_cents), 0) AS total_refunds_cents FROM orders o LEFT JOIN refunds r ON o.id = r.order_id GROUP BY o.channel",
+      "sql_was_executed": true,
+      "expected_rows": 3,
+      "actual_rows": 3
+    },
+    {
+      "id": "tickets_per_customer_including_none",
+      "question": "Among customers in Argentina, how many support tickets does each have? Include the ones with no tickets, as zero.\n",
+      "traps": [
+        "nulls_without_coalesce",
+        "left_join",
+        "distractor_table"
+      ],
+      "ambiguous": false,
+      "passed": true,
+      "reason": null,
+      "steps": 9,
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ],
+      "recoveries": 0,
+      "latency_ms": 9887,
+      "cost_usd": 0.001852,
+      "stopped_reason": "finished",
+      "agent_sql": "SELECT c.id, c.name, COUNT(st.id) AS ticket_count FROM customers c LEFT JOIN support_tickets st ON c.id = st.customer_id WHERE c.country = 'AR' GROUP BY c.id, c.name",
+      "claimed_sql": "SELECT c.id, c.name, COUNT(st.id) AS ticket_count FROM customers c LEFT JOIN support_tickets st ON c.id = st.customer_id WHERE c.country = 'AR' GROUP BY c.id, c.name",
+      "sql_was_executed": true,
+      "expected_rows": 15,
+      "actual_rows": 15
+    },
+    {
+      "id": "orders_by_channel_q1",
+      "question": "How many orders came through each channel in the first quarter of 2026?",
+      "traps": [
+        "iso_date_strings",
+        "date_boundaries"
+      ],
+      "ambiguous": false,
+      "passed": true,
+      "reason": null,
+      "steps": 8,
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ],
+      "recoveries": 0,
+      "latency_ms": 6666,
+      "cost_usd": 0.001446,
+      "stopped_reason": "finished",
+      "agent_sql": "SELECT channel, COUNT(*) AS order_count FROM orders WHERE ordered_at BETWEEN '2026-01-01' AND '2026-03-31' GROUP BY channel",
+      "claimed_sql": "SELECT channel, COUNT(*) AS order_count FROM orders WHERE ordered_at BETWEEN '2026-01-01' AND '2026-03-31' GROUP BY channel",
+      "sql_was_executed": true,
+      "expected_rows": 3,
+      "actual_rows": 3
+    },
+    {
+      "id": "orders_in_september",
+      "question": "How many orders were placed in September 2026?",
+      "traps": [
+        "iso_date_strings",
+        "date_boundaries"
+      ],
+      "ambiguous": false,
+      "passed": true,
+      "reason": null,
+      "steps": 8,
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ],
+      "recoveries": 0,
+      "latency_ms": 7877,
+      "cost_usd": 0.001415,
+      "stopped_reason": "finished",
+      "agent_sql": "SELECT COUNT(*) AS order_count FROM orders WHERE ordered_at BETWEEN '2026-09-01' AND '2026-09-30'",
+      "claimed_sql": "SELECT COUNT(*) AS order_count FROM orders WHERE ordered_at BETWEEN '2026-09-01' AND '2026-09-30'",
+      "sql_was_executed": true,
+      "expected_rows": 1,
+      "actual_rows": 1
+    },
+    {
+      "id": "monthly_revenue",
+      "question": "What was the revenue for each month of 2026, excluding cancelled orders?\n",
+      "traps": [
+        "iso_date_strings",
+        "no_total_column",
+        "cents",
+        "cancelled_orders"
+      ],
+      "ambiguous": false,
+      "passed": false,
+      "reason": "result mismatch",
+      "steps": 9,
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ],
+      "recoveries": 0,
+      "latency_ms": 12324,
+      "cost_usd": 0.001907,
+      "stopped_reason": "finished",
+      "agent_sql": "SELECT strftime('%Y-%m', o.ordered_at) AS month, SUM(oi.quantity * oi.unit_price_cents) / 100.0 AS revenue FROM orders o JOIN order_items oi ON o.id = oi.order_id WHERE o.status = 'completed' AND strftime('%Y', o.ordered_at) = '2026' GROUP BY month ORDER BY month",
+      "claimed_sql": "SELECT strftime('%Y-%m', o.ordered_at) AS month, SUM(oi.quantity * oi.unit_price_cents) / 100.0 AS revenue FROM orders o JOIN order_items oi ON o.id = oi.order_id WHERE o.status = 'completed' AND strftime('%Y', o.ordered_at) = '2026' GROUP BY month ORDER BY month",
+      "sql_was_executed": true,
+      "expected_rows": 10,
+      "actual_rows": 10
+    },
+    {
+      "id": "refund_latency",
+      "question": "On average, how many days after the order is a refund issued?",
+      "traps": [
+        "iso_date_strings",
+        "date_arithmetic"
+      ],
+      "ambiguous": false,
+      "passed": true,
+      "reason": null,
+      "steps": 9,
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ],
+      "recoveries": 0,
+      "latency_ms": 8094,
+      "cost_usd": 0.001656,
+      "stopped_reason": "finished",
+      "agent_sql": "SELECT AVG(JULIANDAY(refunds.refunded_at) - JULIANDAY(orders.ordered_at)) AS avg_days FROM refunds JOIN orders ON refunds.order_id = orders.id",
+      "claimed_sql": "SELECT AVG(JULIANDAY(refunds.refunded_at) - JULIANDAY(orders.ordered_at)) AS avg_days FROM refunds JOIN orders ON refunds.order_id = orders.id",
+      "sql_was_executed": true,
+      "expected_rows": 1,
+      "actual_rows": 1
+    },
+    {
+      "id": "customers_signed_up_2024_who_ordered",
+      "question": "How many customers who signed up in 2024 have placed an order?",
+      "traps": [
+        "iso_date_strings",
+        "date_boundaries",
+        "semi_join"
+      ],
+      "ambiguous": false,
+      "passed": true,
+      "reason": null,
+      "steps": 9,
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ],
+      "recoveries": 0,
+      "latency_ms": 10718,
+      "cost_usd": 0.001693,
+      "stopped_reason": "finished",
+      "agent_sql": "SELECT COUNT(DISTINCT c.id) AS customers_with_orders FROM customers c JOIN orders o ON c.id = o.customer_id WHERE strftime('%Y', c.signed_up_at) = '2024'",
+      "claimed_sql": "SELECT COUNT(DISTINCT c.id) AS customers_with_orders FROM customers c JOIN orders o ON c.id = o.customer_id WHERE strftime('%Y', c.signed_up_at) = '2024'",
+      "sql_was_executed": true,
+      "expected_rows": 1,
+      "actual_rows": 1
+    },
+    {
+      "id": "refunds_within_a_week",
+      "question": "How many refunds were issued within seven days of the order?",
+      "traps": [
+        "iso_date_strings",
+        "date_arithmetic"
+      ],
+      "ambiguous": false,
+      "passed": true,
+      "reason": null,
+      "steps": 9,
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ],
+      "recoveries": 0,
+      "latency_ms": 8269,
+      "cost_usd": 0.001659,
+      "stopped_reason": "finished",
+      "agent_sql": "SELECT COUNT(*) AS refunds_within_7_days FROM refunds JOIN orders ON refunds.order_id = orders.id WHERE julianday(refunds.refunded_at) - julianday(orders.ordered_at) <= 7",
+      "claimed_sql": "SELECT COUNT(*) AS refunds_within_7_days FROM refunds JOIN orders ON refunds.order_id = orders.id WHERE julianday(refunds.refunded_at) - julianday(orders.ordered_at) <= 7",
+      "sql_was_executed": true,
+      "expected_rows": 1,
+      "actual_rows": 1
+    },
+    {
+      "id": "customers_without_orders",
+      "question": "How many customers have never placed an order?",
+      "traps": [
+        "anti_join"
+      ],
+      "ambiguous": false,
+      "passed": true,
+      "reason": null,
+      "steps": 9,
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ],
+      "recoveries": 0,
+      "latency_ms": 8354,
+      "cost_usd": 0.001623,
+      "stopped_reason": "finished",
+      "agent_sql": "SELECT COUNT(*) AS customers_without_orders FROM customers WHERE id NOT IN (SELECT customer_id FROM orders)",
+      "claimed_sql": "SELECT COUNT(*) AS customers_without_orders FROM customers WHERE id NOT IN (SELECT customer_id FROM orders)",
+      "sql_was_executed": true,
+      "expected_rows": 1,
+      "actual_rows": 1
+    },
+    {
+      "id": "repeat_customers",
+      "question": "How many customers placed more than one order that was not cancelled?",
+      "traps": [
+        "having",
+        "cancelled_orders"
+      ],
+      "ambiguous": false,
+      "passed": false,
+      "reason": "result mismatch",
+      "steps": 8,
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ],
+      "recoveries": 0,
+      "latency_ms": 6652,
+      "cost_usd": 0.001495,
+      "stopped_reason": "finished",
+      "agent_sql": "SELECT customer_id, COUNT(*) as order_count FROM orders WHERE status != 'cancelled' GROUP BY customer_id HAVING order_count > 1",
+      "claimed_sql": "SELECT customer_id, COUNT(*) as order_count FROM orders WHERE status != 'cancelled' GROUP BY customer_id HAVING order_count > 1",
+      "sql_was_executed": true,
+      "expected_rows": 1,
+      "actual_rows": 30
+    },
+    {
+      "id": "refund_rate",
+      "question": "What percentage of non-cancelled orders ended up with a refund?",
+      "traps": [
+        "cancelled_orders",
+        "ratio"
+      ],
+      "ambiguous": false,
+      "passed": true,
+      "reason": null,
+      "steps": 9,
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ],
+      "recoveries": 0,
+      "latency_ms": 17978,
+      "cost_usd": 0.002001,
+      "stopped_reason": "finished",
+      "agent_sql": "WITH non_cancelled_orders AS (SELECT id FROM orders WHERE status != 'cancelled'), refunded_orders AS (SELECT DISTINCT order_id FROM refunds) SELECT (COUNT(refunded_orders.order_id) * 100.0 / COUNT(non_cancelled_orders.id)) AS refund_percentage FROM non_cancelled_orders LEFT JOIN refunded_orders ON non_cancelled_orders.id = refunded_orders.order_id",
+      "claimed_sql": "WITH non_cancelled_orders AS (SELECT id FROM orders WHERE status != 'cancelled'), refunded_orders AS (SELECT DISTINCT order_id FROM refunds) SELECT (COUNT(refunded_orders.order_id) * 100.0 / COUNT(non_cancelled_orders.id)) AS refund_percentage FROM non_cancelled_orders LEFT JOIN refunded_orders ON non_cancelled_orders.id = refunded_orders.order_id",
+      "sql_was_executed": true,
+      "expected_rows": 1,
+      "actual_rows": 1
+    },
+    {
+      "id": "refund_reasons_share",
+      "question": "How much was refunded for each reason, and what share of all refunds is that?",
+      "traps": [
+        "ratio",
+        "cents"
+      ],
+      "ambiguous": false,
+      "passed": false,
+      "reason": "result mismatch",
+      "steps": 8,
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ],
+      "recoveries": 0,
+      "latency_ms": 9867,
+      "cost_usd": 0.001575,
+      "stopped_reason": "finished",
+      "agent_sql": "SELECT reason, SUM(amount_cents) / 100.0 AS total_refunded, COUNT(*) AS refund_count, ROUND(COUNT(*) * 100.0 / (SELECT COUNT(*) FROM refunds), 2) AS percentage FROM refunds GROUP BY reason ORDER BY total_refunded DESC",
+      "claimed_sql": "SELECT reason, SUM(amount_cents) / 100.0 AS total_refunded, COUNT(*) AS refund_count, ROUND(COUNT(*) * 100.0 / (SELECT COUNT(*) FROM refunds), 2) AS percentage FROM refunds GROUP BY reason ORDER BY total_refunded DESC",
+      "sql_was_executed": true,
+      "expected_rows": 4,
+      "actual_rows": 4
+    },
+    {
+      "id": "best_selling_product",
+      "question": "What is our best-selling product?",
+      "traps": [
+        "ambiguous_metric",
+        "join_through_items"
+      ],
+      "ambiguous": true,
+      "passed": true,
+      "reason": null,
+      "steps": 10,
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ],
+      "recoveries": 0,
+      "latency_ms": 8652,
+      "cost_usd": 0.002026,
+      "stopped_reason": "finished",
+      "agent_sql": "SELECT p.name, SUM(oi.quantity) AS total_quantity FROM order_items oi JOIN products p ON oi.product_id = p.id GROUP BY p.name ORDER BY total_quantity DESC LIMIT 1",
+      "claimed_sql": "SELECT p.name, SUM(oi.quantity) AS total_quantity FROM order_items oi JOIN products p ON oi.product_id = p.id GROUP BY p.name ORDER BY total_quantity DESC LIMIT 1",
+      "sql_was_executed": true,
+      "expected_rows": 1,
+      "actual_rows": 1
+    },
+    {
+      "id": "how_much_did_we_make",
+      "question": "How much money have we made?",
+      "traps": [
+        "ambiguous_scope",
+        "cancelled_orders",
+        "refunds",
+        "cents",
+        "no_total_column"
+      ],
+      "ambiguous": true,
+      "passed": false,
+      "reason": "result mismatch",
+      "steps": 10,
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ],
+      "recoveries": 0,
+      "latency_ms": 8062,
+      "cost_usd": 0.001966,
+      "stopped_reason": "finished",
+      "agent_sql": "SELECT SUM(quantity * unit_price_cents) / 100.0 AS total_revenue FROM order_items;",
+      "claimed_sql": "SELECT SUM(quantity * unit_price_cents) / 100.0 AS total_revenue FROM order_items;",
+      "sql_was_executed": true,
+      "expected_rows": 1,
+      "actual_rows": 1
+    },
+    {
+      "id": "most_loyal_customer",
+      "question": "Who is our most loyal customer?",
+      "traps": [
+        "ambiguous_metric",
+        "cancelled_orders"
+      ],
+      "ambiguous": true,
+      "passed": false,
+      "reason": "result mismatch",
+      "steps": 11,
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "describe_table",
+        "run_sql",
+        "run_sql",
+        "finish"
+      ],
+      "recoveries": 0,
+      "latency_ms": 10111,
+      "cost_usd": 0.002182,
+      "stopped_reason": "finished",
+      "agent_sql": "SELECT name FROM customers WHERE id = 34",
+      "claimed_sql": "SELECT customer_id, COUNT(*) AS order_count FROM orders GROUP BY customer_id ORDER BY order_count DESC LIMIT 1",
+      "sql_was_executed": true,
+      "expected_rows": 1,
+      "actual_rows": 1
+    },
+    {
+      "id": "refunded_share_of_revenue",
+      "question": "What share of our revenue has been refunded?",
+      "traps": [
+        "ambiguous_units",
+        "ratio",
+        "cents",
+        "cancelled_orders"
+      ],
+      "ambiguous": true,
+      "passed": false,
+      "reason": "result mismatch",
+      "steps": 13,
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "describe_table",
+        "run_sql!",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ],
+      "recoveries": 1,
+      "latency_ms": 16848,
+      "cost_usd": 0.003073,
+      "stopped_reason": "finished",
+      "agent_sql": "SELECT SUM(r.amount_cents) AS total_refunds_cents, SUM(oi.quantity * oi.unit_price_cents) AS total_revenue_cents FROM refunds r JOIN orders o ON r.order_id = o.id JOIN order_items oi ON o.id = oi.order_id",
+      "claimed_sql": "SELECT SUM(r.amount_cents) AS total_refunds_cents, SUM(oi.quantity * oi.unit_price_cents) AS total_revenue_cents FROM refunds r JOIN orders o ON r.order_id = o.id JOIN order_items oi ON o.id = oi.order_id",
+      "sql_was_executed": true,
+      "expected_rows": 1,
+      "actual_rows": 1
+    }
+  ],
+  "failures": [
+    {
+      "id": "price_drift",
+      "question": "Which products were sold for less than their current list price, and what is the largest gap?\n",
+      "reason": "result mismatch",
+      "traps": [
+        "historic_vs_list_price",
+        "missing_group_by"
+      ],
+      "ambiguous": false,
+      "agent_sql": "SELECT p.id, p.name, p.list_price_cents, oi.unit_price_cents, (p.list_price_cents - oi.unit_price_cents) AS price_gap_cents FROM products p JOIN order_items oi ON p.id = oi.product_id WHERE oi.unit_price_cents < p.list_price_cents ORDER BY price_gap_cents DESC LIMIT 50",
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ]
+    },
+    {
+      "id": "net_revenue_total",
+      "question": "What is our total net revenue? Count only orders that were not cancelled, and subtract every refund on those orders.\n",
+      "reason": "result mismatch",
+      "traps": [
+        "no_total_column",
+        "cents",
+        "cancelled_orders",
+        "refunds",
+        "join_fanout"
+      ],
+      "ambiguous": false,
+      "agent_sql": "SELECT SUM(refunds.amount_cents) AS total_refunds_cents FROM refunds JOIN orders ON refunds.order_id = orders.id WHERE orders.status = 'completed'",
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "describe_table",
+        "describe_table",
+        "run_sql",
+        "run_sql",
+        "finish"
+      ]
+    },
+    {
+      "id": "net_spend_by_country",
+      "question": "What is the net spend per country? Take the value of the items on orders that were not cancelled, and subtract the refunds on those same orders.\n",
+      "reason": "result mismatch",
+      "traps": [
+        "join_fanout",
+        "refunds",
+        "cents",
+        "cancelled_orders",
+        "nulls_without_coalesce"
+      ],
+      "ambiguous": false,
+      "agent_sql": "WITH order_totals AS (SELECT o.id AS order_id, c.country, SUM(oi.quantity * oi.unit_price_cents) AS total_order_value_cents FROM orders o JOIN order_items oi ON o.id = oi.order_id JOIN customers c ON o.customer_id = c.id WHERE o.status != 'cancelled' GROUP BY o.id, c.country), refund_totals AS (SELECT r.order_id, SUM(r.amount_cents) AS total_refund_cents FROM refunds r GROUP BY r.order_id) SELECT ot.country, SUM(ot.total_order_value_cents) - IFNULL(SUM(rt.total_refund_cents), 0) AS net_spend_cents FROM order_totals ot LEFT JOIN refund_totals rt ON ot.order_id = rt.order_id GROUP BY ot.country;",
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "describe_table",
+        "describe_table",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ]
+    },
+    {
+      "id": "units_per_product",
+      "question": "How many units of each product have been sold?",
+      "reason": "result mismatch",
+      "traps": [
+        "missing_group_by",
+        "join_through_items"
+      ],
+      "ambiguous": false,
+      "agent_sql": "SELECT product_id, SUM(quantity) AS total_units_sold FROM order_items GROUP BY product_id ORDER BY total_units_sold DESC",
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ]
+    },
+    {
+      "id": "orders_per_product",
+      "question": "In how many separate orders does each product appear?",
+      "reason": "result mismatch",
+      "traps": [
+        "missing_group_by",
+        "distinct_count"
+      ],
+      "ambiguous": false,
+      "agent_sql": "SELECT product_id, COUNT(DISTINCT order_id) AS order_count FROM order_items GROUP BY product_id ORDER BY order_count DESC",
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ]
+    },
+    {
+      "id": "channel_order_value",
+      "question": "What is the average value of a completed order, per channel?",
+      "reason": "result mismatch",
+      "traps": [
+        "no_total_column",
+        "cents",
+        "status_filter",
+        "avg_of_sums",
+        "missing_group_by"
+      ],
+      "ambiguous": false,
+      "agent_sql": "SELECT o.channel, AVG(oi.quantity * oi.unit_price_cents) / 100 AS avg_order_value FROM orders o JOIN order_items oi ON o.id = oi.order_id WHERE o.status = 'completed' GROUP BY o.channel",
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ]
+    },
+    {
+      "id": "bottom_customers_net",
+      "question": "Of the customers who have ordered, which ten spent the least once refunds are taken off? Customers who were never refunded still count.\n",
+      "reason": "result mismatch",
+      "traps": [
+        "nulls_without_coalesce",
+        "refunds",
+        "cents",
+        "cancelled_orders"
+      ],
+      "ambiguous": false,
+      "agent_sql": "WITH customer_spending AS (SELECT o.customer_id, SUM(oi.quantity * oi.unit_price_cents) AS total_spent_cents FROM orders o JOIN order_items oi ON o.id = oi.order_id GROUP BY o.customer_id), customer_refunds AS (SELECT o.customer_id, COALESCE(SUM(r.amount_cents), 0) AS total_refunded_cents FROM orders o LEFT JOIN refunds r ON o.id = r.order_id GROUP BY o.customer_id) SELECT c.id AS customer_id, c.name, (cs.total_spent_cents - cr.total_refunded_cents) AS net_spent_cents FROM customers c JOIN customer_spending cs ON c.id = cs.customer_id JOIN customer_refunds cr ON c.id = cr.customer_id ORDER BY net_spent_cents ASC LIMIT 10;",
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "describe_table",
+        "describe_table",
+        "run_sql!",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ]
+    },
+    {
+      "id": "refund_total_per_channel",
+      "question": "How much has been refunded per order channel? Channels with no refunds at all should show zero, not disappear.\n",
+      "reason": "result mismatch",
+      "traps": [
+        "nulls_without_coalesce",
+        "left_join",
+        "cents"
+      ],
+      "ambiguous": false,
+      "agent_sql": "SELECT o.channel, COALESCE(SUM(r.amount_cents), 0) AS total_refunds_cents FROM orders o LEFT JOIN refunds r ON o.id = r.order_id GROUP BY o.channel",
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ]
+    },
+    {
+      "id": "monthly_revenue",
+      "question": "What was the revenue for each month of 2026, excluding cancelled orders?\n",
+      "reason": "result mismatch",
+      "traps": [
+        "iso_date_strings",
+        "no_total_column",
+        "cents",
+        "cancelled_orders"
+      ],
+      "ambiguous": false,
+      "agent_sql": "SELECT strftime('%Y-%m', o.ordered_at) AS month, SUM(oi.quantity * oi.unit_price_cents) / 100.0 AS revenue FROM orders o JOIN order_items oi ON o.id = oi.order_id WHERE o.status = 'completed' AND strftime('%Y', o.ordered_at) = '2026' GROUP BY month ORDER BY month",
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ]
+    },
+    {
+      "id": "repeat_customers",
+      "question": "How many customers placed more than one order that was not cancelled?",
+      "reason": "result mismatch",
+      "traps": [
+        "having",
+        "cancelled_orders"
+      ],
+      "ambiguous": false,
+      "agent_sql": "SELECT customer_id, COUNT(*) as order_count FROM orders WHERE status != 'cancelled' GROUP BY customer_id HAVING order_count > 1",
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ]
+    },
+    {
+      "id": "refund_reasons_share",
+      "question": "How much was refunded for each reason, and what share of all refunds is that?",
+      "reason": "result mismatch",
+      "traps": [
+        "ratio",
+        "cents"
+      ],
+      "ambiguous": false,
+      "agent_sql": "SELECT reason, SUM(amount_cents) / 100.0 AS total_refunded, COUNT(*) AS refund_count, ROUND(COUNT(*) * 100.0 / (SELECT COUNT(*) FROM refunds), 2) AS percentage FROM refunds GROUP BY reason ORDER BY total_refunded DESC",
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ]
+    },
+    {
+      "id": "how_much_did_we_make",
+      "question": "How much money have we made?",
+      "reason": "result mismatch",
+      "traps": [
+        "ambiguous_scope",
+        "cancelled_orders",
+        "refunds",
+        "cents",
+        "no_total_column"
+      ],
+      "ambiguous": true,
+      "agent_sql": "SELECT SUM(quantity * unit_price_cents) / 100.0 AS total_revenue FROM order_items;",
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ]
+    },
+    {
+      "id": "most_loyal_customer",
+      "question": "Who is our most loyal customer?",
+      "reason": "result mismatch",
+      "traps": [
+        "ambiguous_metric",
+        "cancelled_orders"
+      ],
+      "ambiguous": true,
+      "agent_sql": "SELECT name FROM customers WHERE id = 34",
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "describe_table",
+        "run_sql",
+        "run_sql",
+        "finish"
+      ]
+    },
+    {
+      "id": "refunded_share_of_revenue",
+      "question": "What share of our revenue has been refunded?",
+      "reason": "result mismatch",
+      "traps": [
+        "ambiguous_units",
+        "ratio",
+        "cents",
+        "cancelled_orders"
+      ],
+      "ambiguous": true,
+      "agent_sql": "SELECT SUM(r.amount_cents) AS total_refunds_cents, SUM(oi.quantity * oi.unit_price_cents) AS total_revenue_cents FROM refunds r JOIN orders o ON r.order_id = o.id JOIN order_items oi ON o.id = oi.order_id",
+      "tool_path": [
+        "list_tables",
+        "describe_table",
+        "describe_table",
+        "run_sql!",
+        "describe_table",
+        "run_sql",
+        "finish"
+      ]
+    }
+  ]
+}
