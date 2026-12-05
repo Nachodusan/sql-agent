@@ -13,17 +13,22 @@
 # seconds of model time. Recording is paused while it waits, so the GIF cuts
 # from the command to the result instead of showing a minute of blank
 # terminal. The latencies in the trace are the real ones.
+#
+# The GIF comes out at about 20 seconds. Width, font and framerate are chosen
+# so the widest trace line fits without wrapping and the file stays well under
+# 5 MB; raise the framerate and it grows fast for no visible gain on text.
 
 Output demo/demo.gif
 
 Require sql-agent
 
 Set Shell "bash"
-Set FontSize 15
-Set Width 1400
-Set Height 900
+Set FontSize 14
+Set Width 1280
+Set Height 820
 Set Padding 24
-Set TypingSpeed 35ms
+Set Framerate 20
+Set TypingSpeed 25ms
 Set WaitTimeout 180s
 
 # A clean prompt, without whatever the shell printed on start.
