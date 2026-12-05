@@ -3,6 +3,7 @@
 # sql-agent
 
 [![tests](https://github.com/Nachodusan/sql-agent/actions/workflows/tests.yml/badge.svg)](https://github.com/Nachodusan/sql-agent/actions/workflows/tests.yml)
+[![PyPI](https://img.shields.io/pypi/v/sql-agent-mcp)](https://pypi.org/project/sql-agent-mcp/)
 
 **An MCP server that answers questions about your SQL database, and measures
 whether the answers are right.** SQLite and PostgreSQL, read-only.
@@ -10,6 +11,13 @@ whether the answers are right.** SQLite and PostgreSQL, read-only.
 ```bash
 uvx sql-agent-mcp --demo
 ```
+
+![sql-agent answering a question about the sample database and printing its trace](https://raw.githubusercontent.com/Nachodusan/sql-agent/main/demo/demo.gif)
+
+*That run is real, and its answer is wrong.* Eleven steps, no errors, a quarter
+of a cent, and a query that counts only `status = 'completed'`, silently
+dropping the shipped orders nobody asked to exclude. Every amount is off and
+one of the five customers should not be there. Nothing on that screen says so.
 
 **Why it exists.** Of the thirteen unambiguous questions DeepSeek-V3 got wrong
 on this project's golden set, **eleven were valid SQL**. No error, no NULL, no
@@ -23,10 +31,6 @@ So this server ships the two things that do:
 - **`sql_was_executed`** separates the SQL that actually ran from SQL the model
   only says it ran. Every `ask` returns both, with the rows and a trace of each
   step's latency and cost.
-
-<!-- demo: record it with `vhs demo/demo.tape`, commit demo/demo.gif, then uncomment the next line.
-![sql-agent answering a question and printing its trace](https://raw.githubusercontent.com/Nachodusan/sql-agent/main/demo/demo.gif)
--->
 
 > **Measured, not claimed.** On the bundled sample database, DeepSeek-V3 gets
 > **17 of the 30 unambiguous cases right** — 18/34 overall, $0.07 for the run.
