@@ -1,4 +1,4 @@
-# For container hosts (Smithery, Glama, your own machine). A local MCP client
+# For container hosts (Glama, a cloud runtime, your own machine). A local MCP client
 # does not need this: it runs `sql-agent-mcp` over stdio.
 FROM python:3.12-slim
 
