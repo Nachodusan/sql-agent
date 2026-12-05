@@ -20,7 +20,9 @@ number.
 > **Measured, not claimed.** On the bundled sample database, DeepSeek-V3 gets
 > **17 of the 30 unambiguous cases right** — 18/34 overall, $0.07 for the run.
 > Eleven of the thirteen it gets wrong are valid SQL returning a plausible
-> wrong number. [The whole table is below](#current-numbers), failure by failure.
+> wrong number. A second run scored 19/30, and four cases flipped between the
+> two, so read that as "a bit over half", not as a decimal.
+> [The whole table is below](#current-numbers), failure by failure.
 
 ---
 
@@ -419,13 +421,54 @@ list showed a successful `run_sql`. The trace now records the query and the
 grader still fails the case, saying *"stopped on the step budget without
 answering"* — an agent that never commits to an answer has not answered, and
 crediting that query would be the same mistake as crediting SQL typed into
-`finish` and never run. Whether the default budget should be higher is a real
-question, and the honest answer is that it has not been measured, so it is
-still 12.
+`finish` and never run. Whether the default budget should be higher was a real
+question, so it was [measured](#a-second-run-with-a-20-step-budget). It should
+not.
 
 One operational note: the run took 16 minutes of wall clock, 10 of which were a
 single stall at the provider on `items_and_refunds_per_order` (614s for a
 10-step run). That is the endpoint, not the agent.
+
+#### A second run, with a 20-step budget
+
+Same 34 cases, same model, `SQL_AGENT_MAX_STEPS=20`. Report:
+[`evals/report-steps20.json`](evals/report-steps20.json).
+
+| | 12 steps | 20 steps |
+|---|---|---|
+| accuracy | 18/34 | 20/34 |
+| unambiguous only | 17/30 | 19/30 |
+| ran out of budget | 3 | 0 |
+| most steps any case used | 13 | 14 |
+| recoveries that ended in a right answer | 0 of 4 | 0 of 2 |
+| total cost | $0.0679 | $0.0680 |
+
+**The bigger budget rescued none of the three.** All three finished this time,
+and all three finished wrong:
+
+| Case | With room to answer, it answered |
+|---|---|
+| `net_spend_by_country` | the right logic, in cents — `1470000` where the answer is `14,700.00` |
+| `bottom_customers_net` | in cents again, and with cancelled orders counted as spend |
+| `refunded_share_of_revenue` | a join fan-out so thorough that refunds came out larger than revenue, and no share computed |
+
+So at 12 steps those three runs said nothing, and at 20 they said something
+wrong with confidence. Of the two, saying nothing is the better failure. The
+default stays at 12, and nothing needed more than 14 anyway.
+
+**The two extra passes are noise, not budget.** Four cases that never came
+near the limit changed result between the runs: `top_customers_net`,
+`items_and_refunds_per_order` and `refund_rate` went from wrong to right, and
+`monthly_revenue` from right to wrong — by filtering `status = 'completed'`,
+the same over-filter again, on a third case. That is with `temperature=0`.
+Seventeen cases passed both times and thirteen failed both times; the other
+four are coin flips, which is what
+[the outside evaluation](#evaluated-from-the-outside) said about the 8-case
+set too. One run per case is a sample, and the difference between 18 and 20 is
+inside it.
+
+Across both runs the recovery path fired six times and has still not produced
+a correct answer.
 
 ## Evaluated from the outside
 
