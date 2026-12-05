@@ -1,49 +1,66 @@
-<!-- mcp-name: io.github.nachodusan/sql-agent -->
+<!-- mcp-name: io.github.Nachodusan/sql-agent -->
 
 # sql-agent
 
 [![tests](https://github.com/Nachodusan/sql-agent/actions/workflows/tests.yml/badge.svg)](https://github.com/Nachodusan/sql-agent/actions/workflows/tests.yml)
 
-**What it is.** An MCP server that answers questions about your SQL database in
-plain language — SQLite or PostgreSQL — and hands back the SQL it actually ran,
-the rows, and a trace of every step with its latency and cost.
+**An MCP server that answers questions about your SQL database, and measures
+whether the answers are right.** SQLite and PostgreSQL, read-only.
 
-**Install it.** `pip install sql-agent`, then point your MCP client at
-`sql-agent-mcp` with a `SQL_AGENT_DSN` ([config below](#install-as-an-mcp-server)).
+```bash
+uvx sql-agent-mcp --demo
+```
 
-**Why this one.** Every database MCP server will write you a query. This one
-has an `evaluate` tool that runs a golden set of *your* questions against
-*your* database and tells you how many answers were actually right — because
-the failure mode of these things is not an error, it is a confident wrong
-number.
+**Why it exists.** Of the thirteen unambiguous questions DeepSeek-V3 got wrong
+on this project's golden set, **eleven were valid SQL**. No error, no NULL, no
+empty result: a query that runs, a number that is wrong, and prose that is sure
+of it. Reading the SQL does not catch that, and neither does asking the model.
+So this server ships the two things that do:
+
+- **`evaluate`** runs a golden set of *your* questions against *your* database
+  and grades the agent by executing its SQL and comparing the rows with a
+  hand-written reference. Not by reading the query, and not by asking a model.
+- **`sql_was_executed`** separates the SQL that actually ran from SQL the model
+  only says it ran. Every `ask` returns both, with the rows and a trace of each
+  step's latency and cost.
+
+<!-- demo: record it with `vhs demo/demo.tape`, commit demo/demo.gif, then uncomment the next line.
+![sql-agent answering a question and printing its trace](https://raw.githubusercontent.com/Nachodusan/sql-agent/main/demo/demo.gif)
+-->
 
 > **Measured, not claimed.** On the bundled sample database, DeepSeek-V3 gets
 > **17 of the 30 unambiguous cases right** — 18/34 overall, $0.07 for the run.
-> Eleven of the thirteen it gets wrong are valid SQL returning a plausible
-> wrong number. A second run scored 19/30, and four cases flipped between the
-> two, so read that as "a bit over half", not as a decimal.
+> A second run scored 19/30, and four cases flipped between the two, so read
+> that as "a bit over half", not as a decimal.
 > [The whole table is below](#current-numbers), failure by failure.
 
 ---
 
-## Install as an MCP server
+## Install
+
+Nothing to install by hand: [`uvx`](https://docs.astral.sh/uv/) fetches and
+runs it. Point your MCP client at `uvx sql-agent-mcp` and give it a database.
+
+**Claude Code**
 
 ```bash
-pip install sql-agent                 # SQLite only
-pip install "sql-agent[postgres]"     # with PostgreSQL
+claude mcp add sql-agent \
+  --env SQL_AGENT_DSN=sqlite:///./shop.db \
+  --env OPENAI_API_KEY=sk-your-key \
+  -- uvx sql-agent-mcp
 ```
 
-**Claude Desktop** (`claude_desktop_config.json`) and **Cursor**
-(`.cursor/mcp.json`) take the same shape:
+**Claude Desktop** — `claude_desktop_config.json`
 
 ```json
 {
   "mcpServers": {
     "sql-agent": {
-      "command": "sql-agent-mcp",
+      "command": "uvx",
+      "args": ["sql-agent-mcp"],
       "env": {
-        "SQL_AGENT_DSN": "postgresql://readonly:password@localhost:5432/shop",
-        "OPENAI_API_KEY": "sk-…",
+        "SQL_AGENT_DSN": "sqlite:///./shop.db",
+        "OPENAI_API_KEY": "sk-your-key",
         "OPENAI_BASE_URL": "https://api.deepinfra.com/v1/openai",
         "SQL_AGENT_MODEL": "deepseek-ai/DeepSeek-V3"
       }
@@ -52,25 +69,47 @@ pip install "sql-agent[postgres]"     # with PostgreSQL
 }
 ```
 
-**Claude Code**:
+**Cursor** — `.cursor/mcp.json` in the project, or `~/.cursor/mcp.json`
 
-```bash
-claude mcp add sql-agent \
-  --env SQL_AGENT_DSN=postgresql://readonly:password@localhost:5432/shop \
-  --env OPENAI_API_KEY=sk-… \
-  -- sql-agent-mcp
+```json
+{
+  "mcpServers": {
+    "sql-agent": {
+      "command": "uvx",
+      "args": ["sql-agent-mcp"],
+      "env": {
+        "SQL_AGENT_DSN": "sqlite:///./shop.db",
+        "OPENAI_API_KEY": "sk-your-key",
+        "OPENAI_BASE_URL": "https://api.deepinfra.com/v1/openai",
+        "SQL_AGENT_MODEL": "deepseek-ai/DeepSeek-V3"
+      }
+    }
+  }
+}
 ```
 
-To try it without a database of your own, drop the DSN and use the bundled
-sample one — the schema is deliberately awkward, and
-[the traps are listed below](#the-database):
+**PostgreSQL** needs the driver, which is an extra. Use a `postgresql://` DSN
+and swap the command for:
 
 ```bash
-claude mcp add sql-agent -- sql-agent-mcp --demo
+uvx --from "sql-agent-mcp[postgres]" sql-agent-mcp
 ```
+
+In the JSON configs that is
+`"args": ["--from", "sql-agent-mcp[postgres]", "sql-agent-mcp"]`. Give it a
+database role that only has `SELECT` — [the `GRANT`s are below](#your-own-database).
+
+**No database of your own?** Drop `SQL_AGENT_DSN` and add `--demo` for the
+bundled sample one. Its schema is deliberately awkward, and
+[the traps are listed below](#the-database).
 
 `OPENAI_API_KEY` is only needed by `ask` and `evaluate`, the two tools that
-call a model. `list_tables`, `describe_table` and `run_sql` work without one.
+call a model; any OpenAI-compatible endpoint works. `list_tables`,
+`describe_table` and `run_sql` need no key at all.
+
+Prefer a plain install? `pip install sql-agent-mcp` puts `sql-agent-mcp` (the
+server) and `sql-agent` (the same agent [from the command line](#from-the-command-line))
+on your path.
 
 ### The tools
 
@@ -113,7 +152,8 @@ returns a plausible wrong answer**, and then describes it fluently.
 
 ### The failure that makes the case
 
-Asked for the top 5 customers by net spend, DeepSeek-V3 produced this:
+Asked for the top 5 customers by net spend, in the 8-case run, DeepSeek-V3
+produced this:
 
 ```sql
 JOIN order_items oi ON o.id = oi.order_id
@@ -218,7 +258,7 @@ SQL_AGENT_DSN=postgresql://readonly:password@localhost:5432/shop
 ```
 
 A path with no scheme is read as SQLite. MySQL says so rather than failing
-obscurely: engines live in [`sql_agent/adapters.py`](sql_agent/adapters.py)
+obscurely: engines live in [`sql_agent/adapters.py`](https://github.com/Nachodusan/sql-agent/blob/main/sql_agent/adapters.py)
 behind one small interface — connect, list, describe, select — so adding one is
 a subclass and a line in `_ADAPTERS`, with no change to the tools the agent
 calls.
@@ -268,7 +308,7 @@ The connection is read-only — `mode=ro` on SQLite, a `READ ONLY` transaction
 with a timeout on PostgreSQL. That is the first barrier, and the one that holds
 if everything above it is wrong.
 
-The second is [`sql_agent/sqlguard.py`](sql_agent/sqlguard.py), which parses
+The second is [`sql_agent/sqlguard.py`](https://github.com/Nachodusan/sql-agent/blob/main/sql_agent/sqlguard.py), which parses
 the statement with sqlglot in the dialect it is headed for and accepts exactly
 one query: a `SELECT`, a set operation, or a parenthesised one, with no write,
 `ATTACH`, `PRAGMA`, `SET`, `COPY` or row lock anywhere in the tree.
@@ -286,7 +326,7 @@ and a word-list cannot tell where in a statement a word sits, so it had no
 answer for a second statement after a semicolon, or for a write hidden in a
 CTE — `WITH d AS (DELETE FROM orders RETURNING id) SELECT * FROM d` is a delete
 that begins with the letters W-I-T-H, and PostgreSQL really runs it. Parsing
-catches both. [Its tests](tests/test_sqlguard.py) are half false positives and
+catches both. [Its tests](https://github.com/Nachodusan/sql-agent/blob/main/tests/test_sqlguard.py) are half false positives and
 half those.
 
 *A parser is not a security boundary either.* `pg_read_file`, a hostile
@@ -300,7 +340,7 @@ python evals/run_eval.py --demo --json report.json
 python evals/run_eval.py --dsn postgresql://… --golden my_questions.yaml
 ```
 
-Thirty-four cases in [`evals/golden.yaml`](evals/golden.yaml), each with a
+Thirty-four cases in [`evals/golden.yaml`](https://github.com/Nachodusan/sql-agent/blob/main/evals/golden.yaml), each with a
 reference query written by hand, **executed to verify it**, and labelled with
 the traps it tests — twenty-six distinct ones, including join fan-out, a
 missing `GROUP BY`, `SUM` over a `LEFT JOIN` with no `COALESCE`, and date
@@ -322,12 +362,13 @@ Three rules, each of which cost a round of false failures to learn:
   differently, and failing one of them measures the grader's `ORDER BY`. Every
   ordered case was checked for ties by running it.
 
-The first version of this harness had none of them and reported **3/8**. Two of
+The first version of this harness had none of them and reported **3/8** on the
+original eight cases. Two of
 those failures were correct answers returned in a different row order, on
 questions that never specified one, and a third was an ambiguous question —
 *"what share"* got `0.1553` against a reference of `15.53`, and both readings
 are defensible. The real number was 6/8. A grader that can be wrong about the
-agent needs [its own tests](tests/test_eval_matching.py).
+agent needs [its own tests](https://github.com/Nachodusan/sql-agent/blob/main/tests/test_eval_matching.py).
 
 That ambiguous question is now a case in its own right. Four cases are marked
 `ambiguous: true`, each carrying the reading its reference encodes, and they
@@ -346,7 +387,7 @@ against your own database. The `evaluate` MCP tool takes the same path.
 ### Current numbers
 
 DeepSeek-V3 via DeepInfra, on the **34-case set**, sample database, one run per
-case. Full report: [`evals/report.json`](evals/report.json).
+case. Full report: [`evals/report.json`](https://github.com/Nachodusan/sql-agent/blob/main/evals/report.json).
 
 | | |
 |---|---|
@@ -368,7 +409,7 @@ case. Full report: [`evals/report.json`](evals/report.json).
 | avg steps | 8.8 |
 | total cost | $0.0136 |
 
-Report: [`evals/report-8case.json`](evals/report-8case.json). Not comparable
+Report: [`evals/report-8case.json`](https://github.com/Nachodusan/sql-agent/blob/main/evals/report-8case.json). Not comparable
 with the table above: the set is different and the system prompt has changed
 since (it no longer asserts that money is in cents, which was a fact about
 *this* sample database being told to an agent pointed at somebody else's).
@@ -432,7 +473,7 @@ single stall at the provider on `items_and_refunds_per_order` (614s for a
 #### A second run, with a 20-step budget
 
 Same 34 cases, same model, `SQL_AGENT_MAX_STEPS=20`. Report:
-[`evals/report-steps20.json`](evals/report-steps20.json).
+[`evals/report-steps20.json`](https://github.com/Nachodusan/sql-agent/blob/main/evals/report-steps20.json).
 
 | | 12 steps | 20 steps |
 |---|---|---|
@@ -487,7 +528,7 @@ It found two bugs this harness could not:
   crashes scored as model failures. They now come back as a tool error the
   model can correct.
 
-That evaluation also disagrees with the number above: three runs per case put
+That evaluation also disagrees with the 8-case number: three runs per case put
 this agent at **4/8 strict**, not 6/8. One of the passing cases was a coin
 flip.
 
@@ -543,15 +584,19 @@ suite that fails for the wrong reasons, which is why it is not the default.
 
 ## Publishing
 
-[`server.json`](server.json) is the official MCP registry manifest, validated
-against the published `2025-12-11` schema. [`smithery.yaml`](smithery.yaml) and
-[`Dockerfile`](Dockerfile) are for container hosts, which cannot speak stdio —
-`sql-agent-mcp --transport streamable-http` serves on `$PORT`.
+On PyPI as [`sql-agent-mcp`](https://pypi.org/project/sql-agent-mcp/) and in the
+official MCP registry as `io.github.Nachodusan/sql-agent`. The import package
+is `sql_agent`; the commands are `sql-agent-mcp` and `sql-agent`.
 
-The Smithery file carries a caveat in its own comments: their documentation was
-unreachable when it was written, so its shape follows Python servers currently
-published there and two details want checking first. `server.json` is the one
-that was verified.
+[`server.json`](https://github.com/Nachodusan/sql-agent/blob/main/server.json) is the registry manifest, validated against the
+published `2025-12-11` schema. Pushing a version tag runs
+[`publish.yml`](https://github.com/Nachodusan/sql-agent/blob/main/.github/workflows/publish.yml), which publishes to PyPI
+through Trusted Publishing and then to the registry through GitHub OIDC — no
+stored token for either. [`RELEASING.md`](https://github.com/Nachodusan/sql-agent/blob/main/RELEASING.md) has the steps, and
+[`CHANGELOG.md`](https://github.com/Nachodusan/sql-agent/blob/main/CHANGELOG.md) what changed.
+
+The [`Dockerfile`](https://github.com/Nachodusan/sql-agent/blob/main/Dockerfile) is for container hosts, which cannot speak
+stdio: `sql-agent-mcp --transport streamable-http` serves on `$PORT`.
 
 ## What this is not
 
@@ -566,4 +611,4 @@ that was verified.
 
 ## Licence
 
-[MIT](LICENSE).
+[MIT](https://github.com/Nachodusan/sql-agent/blob/main/LICENSE).
