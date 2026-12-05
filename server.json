@@ -1,8 +1,8 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.nachodusan/sql-agent",
+  "name": "io.github.Nachodusan/sql-agent",
   "title": "SQL Agent",
-  "description": "Natural-language SQL with a measured accuracy number, plus a trace of every step",
+  "description": "Natural-language SQL that measures whether its answers are right, with a trace of every step",
   "version": "0.2.0",
   "repository": {
     "url": "https://github.com/Nachodusan/sql-agent",
@@ -11,29 +11,30 @@
   "packages": [
     {
       "registryType": "pypi",
-      "identifier": "sql-agent",
+      "identifier": "sql-agent-mcp",
       "version": "0.2.0",
+      "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
       },
       "environmentVariables": [
         {
           "name": "SQL_AGENT_DSN",
-          "description": "Database connection string: sqlite:///./shop.db or postgresql://user:password@host:5432/db. Use a role with SELECT only.",
+          "description": "Database connection string: sqlite:///./shop.db or postgresql://user:password@host:5432/db. Use a role that only has SELECT.",
           "format": "string",
           "isRequired": true,
           "isSecret": true
         },
         {
           "name": "OPENAI_API_KEY",
-          "description": "API key for the model behind the ask and evaluate tools. The other three tools need no key.",
+          "description": "API key for the model behind the ask and evaluate tools. list_tables, describe_table and run_sql need no key.",
           "format": "string",
           "isRequired": false,
           "isSecret": true
         },
         {
           "name": "OPENAI_BASE_URL",
-          "description": "Any OpenAI-compatible endpoint. Defaults to OpenAI itself.",
+          "description": "Any OpenAI-compatible endpoint, for example https://api.deepinfra.com/v1/openai. Defaults to OpenAI itself.",
           "format": "string",
           "isRequired": false,
           "isSecret": false
@@ -41,27 +42,6 @@
         {
           "name": "SQL_AGENT_MODEL",
           "description": "Model id to use, for example deepseek-ai/DeepSeek-V3.",
-          "format": "string",
-          "isRequired": false,
-          "isSecret": false
-        },
-        {
-          "name": "SQL_AGENT_MAX_STEPS",
-          "description": "Hard cap on agent steps per question. Default 12.",
-          "format": "number",
-          "isRequired": false,
-          "isSecret": false
-        },
-        {
-          "name": "SQL_AGENT_SQL_TIMEOUT_S",
-          "description": "Statement timeout in seconds, applied to every query. Default 5.",
-          "format": "number",
-          "isRequired": false,
-          "isSecret": false
-        },
-        {
-          "name": "SQL_AGENT_DEMO",
-          "description": "Set to 1 to serve the bundled sample database instead of your own. Ignores SQL_AGENT_DSN.",
           "format": "string",
           "isRequired": false,
           "isSecret": false

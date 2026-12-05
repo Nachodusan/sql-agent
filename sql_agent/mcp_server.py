@@ -37,7 +37,22 @@ from sql_agent.tools import MAX_ROWS, Tools
 
 log = logging.getLogger("sql_agent.mcp")
 
-VERSION = "0.2.0"
+def _version() -> str:
+    """The version of the installed distribution.
+
+    Read from the package metadata so the number the server announces over MCP
+    cannot drift from the one in pyproject.toml and server.json. The fallback
+    is for running straight from a checkout that was never installed.
+    """
+    from importlib.metadata import PackageNotFoundError, version
+
+    try:
+        return version("sql-agent-mcp")
+    except PackageNotFoundError:
+        return "0.0.0+checkout"
+
+
+VERSION = _version()
 
 INSTRUCTIONS = """Query a SQL database in plain language, and check the answer.
 

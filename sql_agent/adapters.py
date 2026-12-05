@@ -553,7 +553,7 @@ def _import_psycopg():
     except ModuleNotFoundError as exc:  # pragma: no cover - depends on install
         raise ConfigError(
             "PostgreSQL support needs psycopg. Install it with "
-            'pip install "sql-agent[postgres]" (or pip install "psycopg[binary]").'
+            'pip install "sql-agent-mcp[postgres]" (or pip install "psycopg[binary]").'
         ) from exc
     return psycopg
 

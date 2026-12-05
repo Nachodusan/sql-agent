@@ -1,9 +1,33 @@
 [project]
-name = "sql-agent"
+name = "sql-agent-mcp"
 version = "0.2.0"
-description = "An MCP server for natural-language SQL with a measured accuracy number, not a promised one."
+description = "An MCP server for natural-language SQL that measures whether its answers are right."
 readme = "README.md"
 requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Ignacio Duque Sandoval" }]
+keywords = [
+    "mcp",
+    "text-to-sql",
+    "llm-evaluation",
+    "agents",
+    "sqlite",
+    "postgresql",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Database",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Software Development :: Testing",
+]
 dependencies = [
     "langgraph>=0.2",
     "langchain-core>=0.3",
@@ -20,6 +44,15 @@ dependencies = [
 postgres = ["psycopg[binary]>=3.1"]
 dev = ["pytest>=8.0", "pytest-cov>=5.0", "psycopg[binary]>=3.1"]
 
+[project.urls]
+Homepage = "https://github.com/Nachodusan/sql-agent"
+Repository = "https://github.com/Nachodusan/sql-agent"
+Issues = "https://github.com/Nachodusan/sql-agent/issues"
+Changelog = "https://github.com/Nachodusan/sql-agent/blob/main/CHANGELOG.md"
+
+# The distribution is sql-agent-mcp; the import package is still sql_agent and
+# the two commands keep their names. `uvx sql-agent-mcp` runs the one that
+# matches the distribution, which is the MCP server.
 [project.scripts]
 sql-agent = "sql_agent.cli:main"
 sql-agent-mcp = "sql_agent.mcp_server:main"
@@ -31,11 +64,24 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["sql_agent"]
 
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = ["."]
-
 # One golden set in the repository, available to an installed copy as well, so
 # `evaluate` with no arguments works from a wheel.
 [tool.hatch.build.targets.wheel.force-include]
 "evals/golden.yaml" = "sql_agent/data/golden.yaml"
+
+# Keep the sdist to what the wheel is built from. Without this it would carry
+# the eval reports, the demo recording and whatever else sits in the tree.
+[tool.hatch.build.targets.sdist]
+include = [
+    "/sql_agent",
+    "/evals/golden.yaml",
+    "/tests",
+    "/README.md",
+    "/LICENSE",
+    "/CHANGELOG.md",
+    "/server.json",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
