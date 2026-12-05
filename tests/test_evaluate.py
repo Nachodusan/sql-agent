@@ -215,3 +215,31 @@ def test_the_report_names_the_database_it_graded_against(shop_db, tmp_path):
     summary = run_suite(golden, target=shop_db, llm=_script((COUNT_ORDERS, "245")))["summary"]
     assert summary["engine"] == "sqlite"
     assert shop_db.split("/")[-1] in summary["database"]
+
+
+def test_a_run_that_never_answered_fails_even_with_the_right_sql(shop_db, tmp_path):
+    """The other half of the same finding.
+
+    The trace now keeps the SQL a budget-exhausted run executed, which means
+    the grader could credit it. It must not: an agent that never commits to an
+    answer has not answered, and crediting the query is the same mistake as
+    crediting SQL typed into `finish` without running it.
+    """
+    golden = _golden(tmp_path, [
+        {"id": "count_orders", "question": "How many orders?",
+         "reference_sql": COUNT_ORDERS},
+    ])
+    # Runs exactly the reference query, then keeps going until the budget ends.
+    llm = ScriptedLLM([
+        [("run_sql", {"query": COUNT_ORDERS})],
+        [("list_tables", {})],
+        [("list_tables", {})],
+        [("list_tables", {})],
+    ])
+    report = run_suite(golden, target=shop_db, llm=llm, max_steps=6)
+
+    case = report["cases"][0]
+    assert case["stopped_reason"] == "max_steps"
+    assert case["agent_sql"] == COUNT_ORDERS      # recorded, for debugging
+    assert case["passed"] is False                # but not credited
+    assert "step budget" in case["reason"]

@@ -226,6 +226,19 @@ def run_suite(
         ordered = bool(case.get("ordered", False))
         passed = actual is not None and matches(expected, actual, ordered=ordered)
 
+        # A run that spent its step budget without ever answering does not get
+        # credit for the last query it happened to execute. It may well have
+        # been the right one — three cases in the first 34-case run got that
+        # far — but an agent that never commits to an answer has not answered,
+        # and crediting the query would be the same mistake as crediting SQL
+        # the model typed into `finish` without running it.
+        if trace.stopped_reason == "max_steps" and not trace.answer:
+            passed = False
+            agent_error = (
+                f"stopped on the step budget ({len(trace.steps)} steps) without "
+                "answering"
+            )
+
         result = {
             "id": case["id"],
             "question": case["question"],

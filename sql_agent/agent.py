@@ -171,7 +171,16 @@ def build_graph(llm: LLM, tools: Tools, max_steps: int):
         if state["done"]:
             return END
         if len(state["trace"].steps) >= max_steps:
-            state["trace"].stopped_reason = "max_steps"
+            trace = state["trace"]
+            trace.stopped_reason = "max_steps"
+            # Record the SQL that ran, even though the run never answered.
+            # This path used to leave `final_sql` empty, so a run that spent
+            # its budget reading the schema and then executed a perfectly good
+            # query was reported as having produced no SQL at all. The trace is
+            # the thing you debug from; it does not get to be wrong about what
+            # the database was asked. Whether an unanswered run counts as an
+            # answer is the grader's call, not the trace's — and it does not.
+            trace.final_sql = _last_successful_sql(trace)
             return END
         return "think"
 
