@@ -8,12 +8,7 @@ can be wrong about the agent needs its own tests.
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "evals"))
-
-from run_eval import matches  # noqa: E402
+from sql_agent.evaluate import matches
 
 
 REF = [("gear", 58402.0), ("drinkware", 40527.0), ("home", 25769.0)]
