@@ -57,9 +57,9 @@ CATALOGUE = [
 ]
 
 
-def build(db_path: Path | str = DEFAULT_DB_PATH, *, overwrite: bool = True) -> Path:
+def build(db_path: Path | str | None = None, *, overwrite: bool = True) -> Path:
     """Create the sample database and return its path."""
-    db_path = Path(db_path)
+    db_path = Path(db_path if db_path is not None else DEFAULT_DB_PATH)
     if db_path.exists():
         if not overwrite:
             return db_path
@@ -149,25 +149,25 @@ def build(db_path: Path | str = DEFAULT_DB_PATH, *, overwrite: bool = True) -> P
     return db_path
 
 
-def ensure_demo(db_path: Path | str = DEFAULT_DB_PATH) -> Path:
+def ensure_demo(db_path: Path | str | None = None) -> Path:
     """Build the sample database if it is not there yet, and return its path.
 
     The only function that creates a database as a side effect, and it is
     reached only from an explicit `--demo` / `SQL_AGENT_DEMO=1` / `--build-db`.
     """
-    db_path = Path(db_path)
+    db_path = Path(db_path if db_path is not None else DEFAULT_DB_PATH)
     if db_path.exists():
         return db_path
     return build(db_path, overwrite=False)
 
 
-def connect(db_path: Path | str = DEFAULT_DB_PATH) -> sqlite3.Connection:
+def connect(db_path: Path | str | None = None) -> sqlite3.Connection:
     """Open a SQLite database read-only, so no agent can write to it.
 
     Raises `ConfigError` when the file is not there. It does *not* build the
     sample database: see `ensure_demo`.
     """
-    db_path = Path(db_path)
+    db_path = Path(db_path if db_path is not None else DEFAULT_DB_PATH)
     if not db_path.exists():
         raise ConfigError(
             f"no SQLite database at {db_path}. Point SQL_AGENT_DSN at an "
