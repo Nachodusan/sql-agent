@@ -17,6 +17,11 @@ has an `evaluate` tool that runs a golden set of *your* questions against
 the failure mode of these things is not an error, it is a confident wrong
 number.
 
+> **Measured, not claimed.** On the bundled sample database, DeepSeek-V3 gets
+> **17 of the 30 unambiguous cases right** — 18/34 overall, $0.07 for the run.
+> Eleven of the thirteen it gets wrong are valid SQL returning a plausible
+> wrong number. [The whole table is below](#current-numbers), failure by failure.
+
 ---
 
 ## Install as an MCP server
@@ -89,14 +94,20 @@ I built it expecting to demonstrate error recovery: the database is seeded with
 traps, `run_sql` hands SQLite's error text back to the model, and there is a
 test proving a failed call is followed by a successful one.
 
-**The recovery path never fired.** Across eight questions and two models, the
-measured recovery rate is **0%**. Both DeepSeek-V3 and Llama-3.1-8B call
-`describe_table` before writing SQL, so neither ever hits `no such column:
-total`. The machinery works — the unit tests exercise it — but on this schema,
-with these models, it is not what goes wrong.
+**On eight questions, the recovery path never fired.** Across two models the
+measured recovery rate was **0%**: both DeepSeek-V3 and Llama-3.1-8B call
+`describe_table` before writing SQL, so neither ever hit `no such column:
+total`.
 
-What goes wrong is worse. The agent writes **valid SQL that returns a plausible
-wrong answer**, and then describes it fluently.
+**On thirty-four questions it fires — and it has never once saved the
+answer.** Four runs recovered from a failed query, 12% of them, and all four
+still came back wrong. Three of those four then spent the rest of their step
+budget and never answered at all. So the machinery works, the harder questions
+do trip it, and tripping it is not where correctness comes from. Widening the
+golden set changed the claim; that is what the golden set is for.
+
+What goes wrong is worse than an error. The agent writes **valid SQL that
+returns a plausible wrong answer**, and then describes it fluently.
 
 ### The failure that makes the case
 
@@ -136,6 +147,12 @@ The golden set now has a labelled case for each of those three shapes —
 `join_fanout`, `missing_group_by`, `nulls_without_coalesce` — because a failure
 you have seen once and not written down is a failure you will ship again.
 
+Which was the right call: on the 34-case run DeepSeek-V3 fans out the join
+again, this time on `items_and_refunds_per_order`, and over-filters to
+`status = 'completed'` on `top_customers_net` — the failure that had been
+Llama's. The shapes recur across questions and across models. The specific
+case they land on does not.
+
 ## A real run
 
 ```
@@ -161,6 +178,10 @@ question: Who are the top 5 customers by how much they actually spent? …
 That is the run from the table above — the one with the wrong answer. Eleven
 steps, no errors, under three tenths of a cent, and incorrect. This is why the
 trace alone is not enough and the grader has to execute.
+
+(That trace is from the 8-case run, under the earlier system prompt. It is kept
+because it is the run the table above came from; the current numbers are
+[further down](#current-numbers).)
 
 ## The database
 
@@ -320,28 +341,91 @@ are not the same agent, and only one of them is affordable.
 Point `--golden` at your own file to grade the agent on your own questions
 against your own database. The `evaluate` MCP tool takes the same path.
 
-### Current numbers — 8-case set
+### Current numbers
 
-DeepSeek-V3 via DeepInfra, on the **original eight cases**:
+DeepSeek-V3 via DeepInfra, on the **34-case set**, sample database, one run per
+case. Full report: [`evals/report.json`](evals/report.json).
 
 | | |
 |---|---|
-| accuracy | **6/8** |
-| recovery rate | **0%** |
+| accuracy | **18/34** — 53% |
+| accuracy, unambiguous cases only | **17/30** — 57% |
+| ambiguous cases matching the reference reading | 1/4 |
+| recovery rate | **12%** (4 runs), none of which produced a right answer |
+| ran out of step budget | 3/34 |
+| avg steps | 9.6 |
+| total cost | **$0.0679** |
+
+<details>
+<summary>The earlier 8-case numbers, for the record</summary>
+
+| | |
+|---|---|
+| accuracy | 6/8 |
+| recovery rate | 0% |
 | avg steps | 8.8 |
 | total cost | $0.0136 |
-| failures | 1 join fan-out, 1 missing `GROUP BY` |
 
-The `price_drift` failure is the other silent one: the agent omitted the
-`GROUP BY` and returned the same product once per order line until it hit the
-50-row cap.
+Report: [`evals/report-8case.json`](evals/report-8case.json). Not comparable
+with the table above: the set is different and the system prompt has changed
+since (it no longer asserts that money is in cents, which was a fact about
+*this* sample database being told to an agent pointed at somebody else's).
 
-> These numbers are from the 8-case set, and the system prompt has changed
-> since (it no longer asserts that money is in cents, because that was a fact
-> about *this* sample database being told to an agent pointed at somebody
-> else's). **The 34-case set has not been run against a paid model yet.** It
-> will be measured, not estimated, and this table will say which set it came
-> from.
+</details>
+
+#### Every failure, and why
+
+The point of the set is this table, not the percentage.
+
+| Case | What it did | Trap |
+|---|---|---|
+| `items_and_refunds_per_order` | joined `refunds` to `order_items`, counting each refund once per line item | `join_fanout` |
+| `net_revenue_total` | summed `products.list_price_cents` — today's catalogue price — instead of the price paid | `historic_vs_list_price` |
+| `top_customers_net` | filtered `status = 'completed'`, dropping shipped orders nobody asked to exclude | `cancelled_orders` |
+| `price_drift` | omitted the `GROUP BY` and returned one row per order line until it hit the 50-row cap | `missing_group_by` |
+| `channel_order_value` | averaged line items instead of order totals | `avg_of_sums` |
+| `refund_total_per_channel` | right logic, right rows, never divided the cents by 100 | `cents` |
+| `units_per_product` | returned `product_id` where the question asked which product | — |
+| `orders_per_product` | same | — |
+| `repeat_customers` | returned the 30 matching customers instead of counting them | `having` |
+| `refund_rate` | returned two counts and left the division to the reader | `ratio` |
+| `refund_reasons_share` | computed each reason's share by refund *count* instead of by amount | `ratio` |
+| `net_spend_by_country` | failed a query, recovered, ran out of steps without answering | `join_fanout` |
+| `bottom_customers_net` | same | `nulls_without_coalesce` |
+| `refunded_share_of_revenue` | same | `ambiguous_units` |
+| `how_much_did_we_make` | gross over every order, cancelled included, refunds not subtracted | ambiguous |
+| `most_loyal_customer` | counted cancelled orders as loyalty | ambiguous |
+
+Three things worth saying out loud about that table.
+
+**Eleven of the thirteen unambiguous failures are valid SQL.** No error, no NULL,
+no empty result — a number that is wrong and prose that is sure of it. This is
+the case for executing the query and comparing rows, and nothing weaker
+catches any of them.
+
+**Two cases fail for returning an id where the question asked for a product.**
+That is the grader making a judgment, and it is the same judgment it made of
+Llama-3.1-8B returning customer IDs instead of names. A foreign key is not an
+answer a person can read. Reasonable people could grade those two the other
+way; this set grades them as wrong and says so here rather than burying it.
+
+**Three cases spent the budget and never answered.** `SQL_AGENT_MAX_STEPS`
+counts model *and* tool steps, so a question that needs four `describe_table`
+calls has already spent nine of its twelve before writing any SQL. All three
+had executed a query by then, and this run found a bug in the reporting of
+that: the step-budget exit was the one path that never recorded `final_sql`, so
+all three were reported as having produced no SQL at all while their own step
+list showed a successful `run_sql`. The trace now records the query and the
+grader still fails the case, saying *"stopped on the step budget without
+answering"* — an agent that never commits to an answer has not answered, and
+crediting that query would be the same mistake as crediting SQL typed into
+`finish` and never run. Whether the default budget should be higher is a real
+question, and the honest answer is that it has not been measured, so it is
+still 12.
+
+One operational note: the run took 16 minutes of wall clock, 10 of which were a
+single stall at the provider on `items_and_refunds_per_order` (614s for a
+10-step run). That is the endpoint, not the agent.
 
 ## Evaluated from the outside
 
@@ -433,8 +517,9 @@ that was verified.
 - **Not a substitute for a read-only database role.** A read-only connection
   and a parser are two barriers against a mistake, not against an attacker.
 - **Not a recovery demo, as it turns out.** The recovery path is implemented
-  and tested, and measured at 0% on this schema with these models. Reporting
-  that is more useful than engineering a run that trips it.
+  and tested. It never fired on the 8-case set, fires on 12% of the 34-case
+  set, and has not yet produced a single correct answer when it does.
+  Reporting that is more useful than engineering a run that trips it.
 
 ## Licence
 
