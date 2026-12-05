@@ -4,7 +4,7 @@ Notable changes to this project. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [0.2.0] - Unreleased
+## [0.2.0] - 2026-12-04
 
 The first release published to PyPI, as `sql-agent-mcp`, and to the MCP
 registry, as `io.github.Nachodusan/sql-agent`.
