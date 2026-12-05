@@ -173,9 +173,9 @@ after a day or two, submit the repository from
       to inspect it. This one starts without a database or an API key and
       answers `list_tools`, so the inspection should pass; if the listing shows
       no tools, the admin page has the build log.
-- [ ] **Add the Glama badge to the README.** The awesome-mcp-servers list
-      requires a backlink to the Glama listing before it merges a pull request:
-      `[![sql-agent MCP server](https://glama.ai/mcp/servers/Nachodusan/sql-agent/badges/score.svg)](https://glama.ai/mcp/servers/Nachodusan/sql-agent)`
+- [x] **The Glama badge is in the README.** The awesome-mcp-servers list
+      requires that backlink to the Glama listing before it merges a pull
+      request, so mention it in the pull request description.
 
 ### awesome-mcp-servers
 

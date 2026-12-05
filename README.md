@@ -4,6 +4,7 @@
 
 [![tests](https://github.com/Nachodusan/sql-agent/actions/workflows/tests.yml/badge.svg)](https://github.com/Nachodusan/sql-agent/actions/workflows/tests.yml)
 [![PyPI](https://img.shields.io/pypi/v/sql-agent-mcp)](https://pypi.org/project/sql-agent-mcp/)
+[![sql-agent MCP server – quality and maintenance score on Glama](https://glama.ai/mcp/servers/Nachodusan/sql-agent/badges/score.svg)](https://glama.ai/mcp/servers/Nachodusan/sql-agent)
 
 **An MCP server that answers questions about your SQL database, and measures
 whether the answers are right.** SQLite and PostgreSQL, read-only.
