@@ -331,7 +331,13 @@ def main(argv: list[str] | None = None) -> int:
         help="stdio for a local client; streamable-http when hosted in a container.",
     )
     parser.add_argument("--host", default="0.0.0.0", help="For the HTTP transports.")
-    parser.add_argument("--port", type=int, default=8000, help="For the HTTP transports.")
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=int(os.getenv("PORT", "8000")),
+        help="For the HTTP transports. Defaults to $PORT, which is what "
+             "container hosts set.",
+    )
     args = parser.parse_args(argv)
 
     # Load .env for the model credentials, but never let it write to stdout.

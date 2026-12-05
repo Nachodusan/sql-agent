@@ -1,0 +1,51 @@
+# Smithery deployment.
+#
+# Modelled on the smithery.yaml of Python MCP servers currently published
+# there, because Smithery's own documentation was unreachable on 2026-12-04
+# (every docs URL returned 404). Before publishing, check two things against
+# whatever Smithery documents today: that `runtime: container` with an HTTP
+# startCommand is still the shape for a Python server, and how a configSchema
+# value is delivered to the process — this server reads SQL_AGENT_DSN and
+# OPENAI_API_KEY from the environment.
+#
+# The official MCP registry manifest in server.json is the verified one, and it
+# describes the stdio entry point a local client actually uses.
+
+runtime: "container"
+
+build:
+  dockerfile: "Dockerfile"
+  dockerBuildPath: "."
+
+startCommand:
+  type: "http"
+  configSchema:
+    type: "object"
+    properties:
+      sqlAgentDsn:
+        type: "string"
+        description: >
+          Database connection string, for example
+          postgresql://user:password@host:5432/db or sqlite:///./shop.db.
+          Use a database role that only has SELECT.
+      openaiApiKey:
+        type: "string"
+        description: >
+          API key for the model behind the ask and evaluate tools. The
+          list_tables, describe_table and run_sql tools need no key.
+      openaiBaseUrl:
+        type: "string"
+        description: "Any OpenAI-compatible endpoint. Defaults to OpenAI itself."
+      sqlAgentModel:
+        type: "string"
+        description: "Model id, for example deepseek-ai/DeepSeek-V3."
+      sqlAgentSqlTimeoutS:
+        type: "number"
+        description: "Statement timeout in seconds, applied to every query. Default 5."
+    required: ["sqlAgentDsn"]
+  exampleConfig:
+    sqlAgentDsn: "postgresql://readonly:password@db.example.com:5432/shop"
+    openaiApiKey: "sk-your-key"
+    openaiBaseUrl: "https://api.deepinfra.com/v1/openai"
+    sqlAgentModel: "deepseek-ai/DeepSeek-V3"
+    sqlAgentSqlTimeoutS: 5

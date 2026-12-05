@@ -34,3 +34,8 @@ packages = ["sql_agent"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+
+# One golden set in the repository, available to an installed copy as well, so
+# `evaluate` with no arguments works from a wheel.
+[tool.hatch.build.targets.wheel.force-include]
+"evals/golden.yaml" = "sql_agent/data/golden.yaml"

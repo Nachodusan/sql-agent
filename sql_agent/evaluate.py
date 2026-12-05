@@ -30,7 +30,20 @@ from sql_agent.tools import Tools
 #: not without a ceiling: a golden file is a file, and files have mistakes.
 EVAL_MAX_ROWS = 10_000
 
-DEFAULT_GOLDEN = Path(__file__).resolve().parents[1] / "evals" / "golden.yaml"
+def _default_golden() -> Path:
+    """The bundled golden set, in a checkout or installed from a wheel.
+
+    The file lives at evals/golden.yaml in the repository, and the wheel
+    force-includes a copy at sql_agent/data/golden.yaml, so there is one
+    source of truth and `evaluate` with no arguments works either way.
+    """
+    packaged = Path(__file__).with_name("data") / "golden.yaml"
+    if packaged.exists():
+        return packaged
+    return Path(__file__).resolve().parents[1] / "evals" / "golden.yaml"
+
+
+DEFAULT_GOLDEN = _default_golden()
 
 __all__ = [
     "load_cases",
