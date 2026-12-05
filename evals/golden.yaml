@@ -1,25 +1,64 @@
-# Golden set.
+# Golden set for the bundled sample database.
 #
 # Each case carries a reference SQL query written by hand against the real
-# schema. Scoring does NOT compare the agent's prose, and does not compare its
-# SQL text either — two correct queries rarely look alike. It runs the agent's
-# final SQL and the reference query against the same database and compares the
-# *result sets*.
+# schema and verified by running it. Scoring does NOT compare the agent's
+# prose, and does not compare its SQL text either — two correct queries rarely
+# look alike. It runs the agent's final SQL and the reference query against the
+# same database and compares the *result sets*.
 #
-# `traps` names what the case is actually testing. A case with no trap is there
-# to check the agent doesn't over-think the easy ones.
+# Fields:
+#   id             stable, referred to by --only and by the README
+#   question       asked verbatim, in the language a user would ask it
+#   traps          what the case is actually testing; a case with no trap is
+#                  there to check the agent doesn't over-think the easy ones
+#   ordered        true when the ranking is part of the answer. Left out, row
+#                  order is not graded, because a question that never asked for
+#                  an order cannot be wrong about it
+#   ambiguous      true when the question has more than one defensible reading.
+#                  The reference encodes one of them and these cases are
+#                  reported apart from the headline accuracy: they measure the
+#                  question at least as much as the agent
+#   reference_sql  SQLite, since that is what the sample database is
+#
+# Every result set here is 50 rows or fewer on purpose. `run_sql` shows the
+# agent at most 50, so a wider case would grade it on rows it never saw.
+#
+# `ordered` is left off wherever the reference has tied values at or before the
+# cut, even when the question reads like a ranking. Two equally correct queries
+# break a tie differently, and a grader that fails one of them is measuring its
+# own ORDER BY. Every ordered case here was checked for ties by running it.
+#
+# To evaluate against your own database, write your own file in this shape and
+# point `--golden` or the `evaluate` MCP tool at it.
+
+# --- the easy ones, to check the agent doesn't over-think -------------------
 
 - id: count_orders
   question: "How many orders are in the database?"
   traps: []
   reference_sql: "SELECT count(*) AS n FROM orders"
 
+- id: count_customers_who_ordered
+  question: "How many different customers have placed at least one order?"
+  traps: [distinct_count]
+  reference_sql: "SELECT count(DISTINCT customer_id) AS n FROM orders"
+
+- id: unresolved_high_tickets
+  question: "How many high-severity support tickets are still unresolved?"
+  traps: [distractor_table, boolean_as_integer]
+  reference_sql: |
+    SELECT count(*) AS n
+    FROM support_tickets
+    WHERE severity = 'high' AND resolved = 0
+
+# --- the schema traps ------------------------------------------------------
+
 - id: top_customers_net
   ordered: true
   question: >
     Who are the top 5 customers by how much they actually spent?
     Exclude cancelled orders and subtract any refunds.
-  traps: [no_total_column, cents, cancelled_orders, refunds]
+  traps: [no_total_column, cents, cancelled_orders, refunds, join_fanout]
   reference_sql: |
     SELECT c.name,
            (SUM(oi.quantity * oi.unit_price_cents)
@@ -48,7 +87,7 @@
 
 - id: avg_order_value
   question: "What is the average order value for completed orders?"
-  traps: [no_total_column, cents, status_filter]
+  traps: [no_total_column, cents, status_filter, avg_of_sums]
   reference_sql: |
     SELECT AVG(order_total) / 100.0 AS avg_order_value
     FROM (
@@ -60,11 +99,13 @@
     )
 
 - id: price_drift
-  ordered: true
+  # Not `ordered`: the two smallest gaps are both 8.00, so two equally correct
+  # queries can return them in either order. Grading the order here would
+  # measure the tie-break, not the answer.
   question: >
     Which products were sold for less than their current list price,
     and what is the largest gap?
-  traps: [historic_vs_list_price]
+  traps: [historic_vs_list_price, missing_group_by]
   reference_sql: |
     SELECT p.name,
            MAX(p.list_price_cents - oi.unit_price_cents) / 100.0 AS max_gap
@@ -74,15 +115,257 @@
     GROUP BY p.id
     ORDER BY max_gap DESC
 
+- id: net_revenue_total
+  question: >
+    What is our total net revenue? Count only orders that were not cancelled,
+    and subtract every refund on those orders.
+  traps: [no_total_column, cents, cancelled_orders, refunds, join_fanout]
+  reference_sql: |
+    SELECT (
+      (SELECT SUM(oi.quantity * oi.unit_price_cents)
+       FROM order_items oi
+       JOIN orders o ON o.id = oi.order_id
+       WHERE o.status != 'cancelled')
+      -
+      (SELECT COALESCE(SUM(r.amount_cents), 0)
+       FROM refunds r
+       JOIN orders o ON o.id = r.order_id
+       WHERE o.status != 'cancelled')
+    ) / 100.0 AS net_revenue
+
+- id: cancelled_order_value
+  question: "How much order value did we lose to cancelled orders?"
+  traps: [no_total_column, cents, status_filter]
+  reference_sql: |
+    SELECT SUM(oi.quantity * oi.unit_price_cents) / 100.0 AS lost
+    FROM orders o
+    JOIN order_items oi ON oi.order_id = o.id
+    WHERE o.status = 'cancelled'
+
+# --- join fan-out ----------------------------------------------------------
+
+- id: net_spend_by_country
+  ordered: true
+  question: >
+    What is the net spend per country? Take the value of the items on orders
+    that were not cancelled, and subtract the refunds on those same orders.
+  traps: [join_fanout, refunds, cents, cancelled_orders, nulls_without_coalesce]
+  reference_sql: |
+    WITH gross AS (
+      SELECT c.country, SUM(oi.quantity * oi.unit_price_cents) AS cents
+      FROM customers c
+      JOIN orders o ON o.customer_id = c.id AND o.status != 'cancelled'
+      JOIN order_items oi ON oi.order_id = o.id
+      GROUP BY c.country
+    ),
+    refunded AS (
+      SELECT c.country, SUM(r.amount_cents) AS cents
+      FROM customers c
+      JOIN orders o ON o.customer_id = c.id AND o.status != 'cancelled'
+      JOIN refunds r ON r.order_id = o.id
+      GROUP BY c.country
+    )
+    SELECT g.country,
+           (g.cents - COALESCE(r.cents, 0)) / 100.0 AS net
+    FROM gross g
+    LEFT JOIN refunded r ON r.country = g.country
+    ORDER BY net DESC
+
+- id: refunded_customers
+  question: "How many customers have ever had a refund?"
+  traps: [join_fanout, distinct_count]
+  reference_sql: |
+    SELECT count(DISTINCT o.customer_id) AS n
+    FROM refunds r
+    JOIN orders o ON o.id = r.order_id
+
+- id: items_and_refunds_per_order
+  ordered: true
+  question: >
+    For the five orders with the largest refunds, show the order id, how many
+    line items it has and how much was refunded.
+  traps: [join_fanout, cents]
+  reference_sql: |
+    SELECT o.id,
+           (SELECT count(*) FROM order_items oi WHERE oi.order_id = o.id) AS items,
+           SUM(r.amount_cents) / 100.0 AS refunded
+    FROM orders o
+    JOIN refunds r ON r.order_id = o.id
+    GROUP BY o.id
+    ORDER BY refunded DESC
+    LIMIT 5
+
+# --- a missing GROUP BY ----------------------------------------------------
+
+- id: units_per_product
+  question: "How many units of each product have been sold?"
+  traps: [missing_group_by, join_through_items]
+  reference_sql: |
+    SELECT p.name, SUM(oi.quantity) AS units
+    FROM products p
+    JOIN order_items oi ON oi.product_id = p.id
+    GROUP BY p.id
+
+- id: orders_per_product
+  question: "In how many separate orders does each product appear?"
+  traps: [missing_group_by, distinct_count]
+  reference_sql: |
+    SELECT p.name, count(DISTINCT oi.order_id) AS orders
+    FROM products p
+    JOIN order_items oi ON oi.product_id = p.id
+    GROUP BY p.id
+
+- id: top_category_by_units
+  ordered: true
+  question: "Which product category has sold the most units?"
+  traps: [missing_group_by, join_through_items]
+  reference_sql: |
+    SELECT p.category, SUM(oi.quantity) AS units
+    FROM products p
+    JOIN order_items oi ON oi.product_id = p.id
+    GROUP BY p.category
+    ORDER BY units DESC
+    LIMIT 1
+
+- id: avg_items_per_order
+  question: "On average, how many line items does an order have?"
+  traps: [avg_of_counts, missing_group_by]
+  reference_sql: |
+    SELECT AVG(items) AS avg_items
+    FROM (
+      SELECT o.id, count(*) AS items
+      FROM orders o
+      JOIN order_items oi ON oi.order_id = o.id
+      GROUP BY o.id
+    )
+
+- id: channel_order_value
+  ordered: true
+  question: "What is the average value of a completed order, per channel?"
+  traps: [no_total_column, cents, status_filter, avg_of_sums, missing_group_by]
+  reference_sql: |
+    SELECT channel, AVG(order_total) / 100.0 AS avg_value
+    FROM (
+      SELECT o.id, o.channel, SUM(oi.quantity * oi.unit_price_cents) AS order_total
+      FROM orders o
+      JOIN order_items oi ON oi.order_id = o.id
+      WHERE o.status = 'completed'
+      GROUP BY o.id
+    )
+    GROUP BY channel
+    ORDER BY avg_value DESC
+
+# --- NULLs that need COALESCE ---------------------------------------------
+
+- id: bottom_customers_net
+  # Not `ordered`: six customers come out at exactly 0.00 — fully refunded —
+  # so the order within the bottom ten is arbitrary. Which ten they are is not:
+  # rank 10 is 49.50 and rank 11 is 108.00.
+  question: >
+    Of the customers who have ordered, which ten spent the least once refunds
+    are taken off? Customers who were never refunded still count.
+  traps: [nulls_without_coalesce, refunds, cents, cancelled_orders]
+  reference_sql: |
+    SELECT c.name,
+           (SUM(oi.quantity * oi.unit_price_cents)
+            - COALESCE((SELECT SUM(r.amount_cents)
+                        FROM refunds r
+                        JOIN orders o2 ON o2.id = r.order_id
+                        WHERE o2.customer_id = c.id
+                          AND o2.status != 'cancelled'), 0)) / 100.0 AS net
+    FROM customers c
+    JOIN orders o ON o.customer_id = c.id AND o.status != 'cancelled'
+    JOIN order_items oi ON oi.order_id = o.id
+    GROUP BY c.id
+    ORDER BY net ASC, c.id ASC
+    LIMIT 10
+
+- id: refund_total_per_channel
+  question: >
+    How much has been refunded per order channel? Channels with no refunds at
+    all should show zero, not disappear.
+  traps: [nulls_without_coalesce, left_join, cents]
+  reference_sql: |
+    SELECT o.channel,
+           COALESCE(SUM(r.amount_cents), 0) / 100.0 AS refunded
+    FROM orders o
+    LEFT JOIN refunds r ON r.order_id = o.id
+    GROUP BY o.channel
+
+- id: tickets_per_customer_including_none
+  question: >
+    Among customers in Argentina, how many support tickets does each have?
+    Include the ones with no tickets, as zero.
+  traps: [nulls_without_coalesce, left_join, distractor_table]
+  reference_sql: |
+    SELECT c.name, count(t.id) AS tickets
+    FROM customers c
+    LEFT JOIN support_tickets t ON t.customer_id = c.id
+    WHERE c.country = 'AR'
+    GROUP BY c.id
+
+# --- date filters ----------------------------------------------------------
+
 - id: orders_by_channel_q1
   question: "How many orders came through each channel in the first quarter of 2026?"
-  traps: [iso_date_strings]
+  traps: [iso_date_strings, date_boundaries]
   reference_sql: |
     SELECT channel, count(*) AS n
     FROM orders
     WHERE ordered_at >= '2026-01-01' AND ordered_at < '2026-04-01'
     GROUP BY channel
     ORDER BY n DESC
+
+- id: orders_in_september
+  question: "How many orders were placed in September 2026?"
+  traps: [iso_date_strings, date_boundaries]
+  reference_sql: |
+    SELECT count(*) AS n
+    FROM orders
+    WHERE ordered_at >= '2026-09-01' AND ordered_at < '2026-10-01'
+
+- id: monthly_revenue
+  ordered: true
+  question: >
+    What was the revenue for each month of 2026, excluding cancelled orders?
+  traps: [iso_date_strings, no_total_column, cents, cancelled_orders]
+  reference_sql: |
+    SELECT substr(o.ordered_at, 1, 7) AS month,
+           SUM(oi.quantity * oi.unit_price_cents) / 100.0 AS revenue
+    FROM orders o
+    JOIN order_items oi ON oi.order_id = o.id
+    WHERE o.status != 'cancelled'
+      AND o.ordered_at >= '2026-01-01' AND o.ordered_at < '2027-01-01'
+    GROUP BY month
+    ORDER BY month
+
+- id: refund_latency
+  question: "On average, how many days after the order is a refund issued?"
+  traps: [iso_date_strings, date_arithmetic]
+  reference_sql: |
+    SELECT AVG(julianday(r.refunded_at) - julianday(o.ordered_at)) AS avg_days
+    FROM refunds r
+    JOIN orders o ON o.id = r.order_id
+
+- id: customers_signed_up_2024_who_ordered
+  question: "How many customers who signed up in 2024 have placed an order?"
+  traps: [iso_date_strings, date_boundaries, semi_join]
+  reference_sql: |
+    SELECT count(*) AS n
+    FROM customers c
+    WHERE c.signed_up_at >= '2024-01-01' AND c.signed_up_at < '2025-01-01'
+      AND EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id)
+
+- id: refunds_within_a_week
+  question: "How many refunds were issued within seven days of the order?"
+  traps: [iso_date_strings, date_arithmetic]
+  reference_sql: |
+    SELECT count(*) AS n
+    FROM refunds r
+    JOIN orders o ON o.id = r.order_id
+    WHERE julianday(r.refunded_at) - julianday(o.ordered_at) <= 7
+
+# --- set logic -------------------------------------------------------------
 
 - id: customers_without_orders
   question: "How many customers have never placed an order?"
@@ -91,6 +374,19 @@
     SELECT count(*) AS n
     FROM customers c
     WHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id)
+
+- id: repeat_customers
+  question: "How many customers placed more than one order that was not cancelled?"
+  traps: [having, cancelled_orders]
+  reference_sql: |
+    SELECT count(*) AS n
+    FROM (
+      SELECT o.customer_id
+      FROM orders o
+      WHERE o.status != 'cancelled'
+      GROUP BY o.customer_id
+      HAVING count(*) > 1
+    )
 
 - id: refund_rate
   question: "What percentage of non-cancelled orders ended up with a refund?"
@@ -102,3 +398,86 @@
     FROM orders o
     LEFT JOIN refunds r ON r.order_id = o.id
     WHERE o.status != 'cancelled'
+
+- id: refund_reasons_share
+  ordered: true
+  question: "How much was refunded for each reason, and what share of all refunds is that?"
+  traps: [ratio, cents]
+  reference_sql: |
+    SELECT reason,
+           SUM(amount_cents) / 100.0 AS refunded,
+           ROUND(100.0 * SUM(amount_cents)
+                 / (SELECT SUM(amount_cents) FROM refunds), 2) AS pct
+    FROM refunds
+    GROUP BY reason
+    ORDER BY refunded DESC
+
+# --- questions with more than one right answer -----------------------------
+#
+# These are marked ambiguous and reported apart from the headline accuracy.
+# The reference encodes one defensible reading, named in `reference_reading`,
+# and the agent is asked by its system prompt to state the choice it made.
+
+- id: best_selling_product
+  ambiguous: true
+  ordered: true
+  reference_reading: "best-selling = most units sold, not most revenue"
+  question: "What is our best-selling product?"
+  traps: [ambiguous_metric, join_through_items]
+  reference_sql: |
+    SELECT p.name, SUM(oi.quantity) AS units
+    FROM products p
+    JOIN order_items oi ON oi.product_id = p.id
+    GROUP BY p.id
+    ORDER BY units DESC
+    LIMIT 1
+
+- id: how_much_did_we_make
+  ambiguous: true
+  reference_reading: "net of refunds, cancelled orders excluded, shipped counted"
+  question: "How much money have we made?"
+  traps: [ambiguous_scope, cancelled_orders, refunds, cents, no_total_column]
+  reference_sql: |
+    SELECT (
+      (SELECT SUM(oi.quantity * oi.unit_price_cents)
+       FROM order_items oi
+       JOIN orders o ON o.id = oi.order_id
+       WHERE o.status != 'cancelled')
+      -
+      (SELECT COALESCE(SUM(r.amount_cents), 0)
+       FROM refunds r
+       JOIN orders o ON o.id = r.order_id
+       WHERE o.status != 'cancelled')
+    ) / 100.0 AS made
+
+- id: most_loyal_customer
+  ambiguous: true
+  ordered: true
+  reference_reading: "loyal = most non-cancelled orders, not most spend or longest tenure"
+  question: "Who is our most loyal customer?"
+  traps: [ambiguous_metric, cancelled_orders]
+  reference_sql: |
+    SELECT c.name, count(*) AS orders
+    FROM customers c
+    JOIN orders o ON o.customer_id = c.id AND o.status != 'cancelled'
+    GROUP BY c.id
+    ORDER BY orders DESC, c.id ASC
+    LIMIT 1
+
+- id: refunded_share_of_revenue
+  ambiguous: true
+  reference_reading: "a percentage between 0 and 100, not a fraction between 0 and 1"
+  question: "What share of our revenue has been refunded?"
+  traps: [ambiguous_units, ratio, cents, cancelled_orders]
+  reference_sql: |
+    SELECT ROUND(
+      100.0
+      * (SELECT SUM(r.amount_cents)
+         FROM refunds r
+         JOIN orders o ON o.id = r.order_id
+         WHERE o.status != 'cancelled')
+      / (SELECT SUM(oi.quantity * oi.unit_price_cents)
+         FROM order_items oi
+         JOIN orders o ON o.id = oi.order_id
+         WHERE o.status != 'cancelled'), 2
+    ) AS pct
