@@ -13,16 +13,18 @@ wrong, the fix is the next version number, not a second attempt at this one.
 
 ## Before the first release
 
-### 1. Record the demo (optional, costs about a quarter of a cent)
+### 1. Re-record the demo (optional, costs about a quarter of a cent)
+
+`demo/demo.gif` is committed and shown at the top of the README. To replace it:
 
 ```bash
 brew install vhs
 PATH="$PWD/.venv/bin:$PATH" vhs demo/demo.tape
 ```
 
-Then uncomment the image line near the top of `README.md` and commit it with
-`demo/demo.gif`. Skip this and the README simply has no GIF; the line stays
-commented out, so nothing renders broken on GitHub or PyPI.
+The recording shows whatever the agent answered, right or wrong, so read
+`demo/README.md` before committing a new one: the caption under the image has
+to match what the recording shows.
 
 ### 2. Add a pending Trusted Publisher on PyPI
 
@@ -146,8 +148,6 @@ package `sql-agent-mcp`.
 - [ ] **GitHub release.** `gh release create v0.2.0 --notes-from-tag`, or paste
       the 0.2.0 section of `CHANGELOG.md`. Glama counts a release towards a
       server's score.
-- [ ] **PyPI badge** in the README, now that it resolves:
-      `[![PyPI](https://img.shields.io/pypi/v/sql-agent-mcp)](https://pypi.org/project/sql-agent-mcp/)`
 
 ### Glama
 
