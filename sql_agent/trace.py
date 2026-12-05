@@ -50,6 +50,7 @@ class Trace:
     final_sql: str | None = None          # SQL that was actually executed
     claimed_sql: str | None = None        # SQL the model typed into `finish`
     stopped_reason: str | None = None     # "finished" | "max_steps" | "error"
+    engine: str | None = None             # "sqlite" | "postgresql" | …
 
     # -- recording -------------------------------------------------------
     def add_model(self, model: str, latency_ms: int, usage: Any, summary: str) -> Step:
@@ -113,6 +114,7 @@ class Trace:
             "run_id": self.run_id,
             "started_at": self.started_at,
             "question": self.question,
+            "engine": self.engine,
             "answer": self.answer,
             "final_sql": self.final_sql,
             "claimed_sql": self.claimed_sql,

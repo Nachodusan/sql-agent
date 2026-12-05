@@ -25,7 +25,7 @@ from sql_agent.llm import LLM
 from sql_agent.tools import SCHEMAS, Tools
 from sql_agent.trace import Trace
 
-SYSTEM = """You answer questions about a SQLite database by querying it.
+SYSTEM_TEMPLATE = """You answer questions about a {engine} database by querying it.
 
 Work like this:
 1. Look at what tables exist.
@@ -33,16 +33,34 @@ Work like this:
 3. Write one SELECT that answers the question, and run it.
 4. Call finish with the answer and the SQL behind it.
 
-Rules that matter in this database:
+Rules that matter:
 - Never assume a column exists. Check with describe_table first.
 - If a query errors, read the error, fix the query, and try again. Errors are
   information, not a reason to give up or to invent a result.
-- Money is stored as INTEGER cents. Divide by 100.0 to report currency.
+- The sample rows tell you how values are really stored. An INTEGER money
+  column is usually minor units — cents — so divide before reporting currency,
+  and dates are often plain ISO strings rather than a date type.
+- You may only run one read-only SELECT or WITH statement per call.
 - Never report a number you have not seen in a query result.
 - If the question is ambiguous about what to include, state the choice you made
   in your answer.
 
 Answer in the language the question was asked in."""
+
+#: The prompt used when nothing engine-specific is known.
+SYSTEM = SYSTEM_TEMPLATE.format(engine="SQL")
+
+
+def system_prompt(engine: str | None = None) -> str:
+    """The system prompt, naming the engine the agent is actually pointed at.
+
+    An agent told it is querying SQLite will write `strftime`; one told it is
+    querying PostgreSQL will write `date_trunc`. That is worth one word.
+    """
+    return SYSTEM_TEMPLATE.format(engine={
+        "sqlite": "SQLite",
+        "postgresql": "PostgreSQL",
+    }.get(engine or "", "SQL"))
 
 
 class State(TypedDict):
@@ -177,22 +195,29 @@ def ask(
     question: str,
     *,
     db_path: Path | str | None = None,
+    dsn: str | None = None,
     model: str | None = None,
     max_steps: int | None = None,
     llm: LLM | None = None,
+    tools: Tools | None = None,
 ) -> Trace:
-    """Answer one question. Returns the trace; the answer is `trace.answer`."""
+    """Answer one question. Returns the trace; the answer is `trace.answer`.
+
+    `dsn` and `db_path` are the same knob under two names: a connection string
+    or a path to a SQLite file. With neither, `SQL_AGENT_DSN` decides.
+    """
     max_steps = max_steps or int(os.getenv("SQL_AGENT_MAX_STEPS", "12"))
     timeout_s = float(os.getenv("SQL_AGENT_SQL_TIMEOUT_S", "5"))
-    tools = Tools(db_path, timeout_s=timeout_s)
+    tools = tools or Tools(dsn or db_path, timeout_s=timeout_s)
     llm = llm or LLM(model)
 
     trace = Trace(question=question)
+    trace.engine = tools.engine
     app = build_graph(llm, tools, max_steps)
     app.invoke(
         {
             "messages": [
-                {"role": "system", "content": SYSTEM},
+                {"role": "system", "content": system_prompt(tools.engine)},
                 {"role": "user", "content": question},
             ],
             "trace": trace,
