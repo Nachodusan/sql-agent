@@ -13,6 +13,7 @@ A path that is not there is an error now.
 
 from __future__ import annotations
 
+import os
 import random
 import sqlite3
 from datetime import date, timedelta
@@ -21,7 +22,26 @@ from pathlib import Path
 from sql_agent.adapters import ConfigError
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
-DEFAULT_DB_PATH = Path(__file__).resolve().parents[1] / "shop.db"
+
+
+def _default_db_path() -> Path:
+    """Where the sample database lives.
+
+    In a checkout that is the repository root, which is what every example in
+    the README assumes. Installed from a wheel, `parents[1]` is site-packages:
+    writing there is wrong even when it is writable, because nobody looks for
+    their data inside a virtual environment, and `uvx sql-agent-mcp --demo`
+    would scatter a database into a throwaway one. So an installed copy uses
+    the user's data directory instead.
+    """
+    root = Path(__file__).resolve().parents[1]
+    if (root / "pyproject.toml").exists():
+        return root / "shop.db"
+    base = os.getenv("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+    return Path(base).expanduser() / "sql-agent" / "shop.db"
+
+
+DEFAULT_DB_PATH = _default_db_path()
 
 SEED = 20261109
 START = date(2026, 1, 1)
@@ -65,6 +85,7 @@ def build(db_path: Path | str | None = None, *, overwrite: bool = True) -> Path:
             return db_path
         db_path.unlink()
 
+    db_path.parent.mkdir(parents=True, exist_ok=True)
     rng = random.Random(SEED)
     conn = sqlite3.connect(db_path)
     conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
