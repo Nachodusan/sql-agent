@@ -3,6 +3,12 @@
 The seed is fixed, so every run of the evaluation sees byte-identical data and
 the golden answers stay valid. Regenerating the database on another machine
 produces the same numbers.
+
+This module only ever builds the sample database when it is *asked* to —
+`--demo`, `SQL_AGENT_DEMO=1` or `--build-db`. It used to build it from
+`connect()` whenever the file was missing, which meant a typo in a path
+silently produced a working agent answering questions about fictional data.
+A path that is not there is an error now.
 """
 
 from __future__ import annotations
@@ -11,6 +17,8 @@ import random
 import sqlite3
 from datetime import date, timedelta
 from pathlib import Path
+
+from sql_agent.adapters import ConfigError
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 DEFAULT_DB_PATH = Path(__file__).resolve().parents[1] / "shop.db"
@@ -141,11 +149,31 @@ def build(db_path: Path | str = DEFAULT_DB_PATH, *, overwrite: bool = True) -> P
     return db_path
 
 
+def ensure_demo(db_path: Path | str = DEFAULT_DB_PATH) -> Path:
+    """Build the sample database if it is not there yet, and return its path.
+
+    The only function that creates a database as a side effect, and it is
+    reached only from an explicit `--demo` / `SQL_AGENT_DEMO=1` / `--build-db`.
+    """
+    db_path = Path(db_path)
+    if db_path.exists():
+        return db_path
+    return build(db_path, overwrite=False)
+
+
 def connect(db_path: Path | str = DEFAULT_DB_PATH) -> sqlite3.Connection:
-    """Open the database read-only, so no agent can write to it."""
+    """Open a SQLite database read-only, so no agent can write to it.
+
+    Raises `ConfigError` when the file is not there. It does *not* build the
+    sample database: see `ensure_demo`.
+    """
     db_path = Path(db_path)
     if not db_path.exists():
-        build(db_path)
+        raise ConfigError(
+            f"no SQLite database at {db_path}. Point SQL_AGENT_DSN at an "
+            "existing file, or pass --demo (or set SQL_AGENT_DEMO=1) to build "
+            "the bundled sample database."
+        )
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
     return conn
